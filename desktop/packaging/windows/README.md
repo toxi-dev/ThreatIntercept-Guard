@@ -1,0 +1,7 @@
+# Windows build qualification (0.3.0)
+
+Manual workflow `Guard Windows x64 build and qualification` only. It checks out the selected commit read-only; no release upload, repository write permission, signing secrets, user devices, malware specimens, Defender setting changes or third-party API Auth-Key. It pins official GitHub Actions by commit, exact Python 3.14.10 (verified as available in actions/python-versions), and exact hash-verified PyPI wheels for PyInstaller and transitives.
+
+The native tests create harmless temporary fixtures, explicitly configure ownership/ACLs **only on those fixtures**, prove shared-write refusal, confirmed isolate/purge and review hold/restore, run the actual hidden GUI and CLI continuous monitor, and prove exact package member checksums. A failure (including unavailable graphics/ACL checks) blocks artifact upload; do not release an unqualified artifact. Native notification integration is not visibly exercised by CI. The uploaded artifact contains the standalone ZIP and SHA256 text file; publishing and signing the verified release manifest remain separate manual maintainer actions.
+
+Upstream runtime notices are copied from the exact previous Windows Python 3.14.10/PyInstaller 6.22.3 package (archive SHA256 `d13b28e4133266ee0409dc12652b9f3e949591a24c1267d563b6297cabf72a2f`) plus the actual runner CPython license and zlib-ng notice. The build checks Python, OpenSSL, SQLite, Tcl/Tk version alignment and fails if different; review before changing constraints.
