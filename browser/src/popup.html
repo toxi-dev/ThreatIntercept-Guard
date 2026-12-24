@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ThreatIntercept Guard</title><link rel="stylesheet" href="ui.css"><body class="popup"><main class="shell">
+<header><img src="icons/guard-icon-48.png" alt=""><div><div class="eyebrow">Browser protection</div><h1>ThreatIntercept Guard</h1></div></header>
+<section class="panel"><div id="state" class="status">Loading…</div><p id="coverage" class="muted small"></p><p id="updated" class="muted small"></p><div class="row"><button id="toggle" class="primary">Enable protection</button><button id="refresh">Update list</button></div><p id="error" class="error small" role="status"></p></section>
+<section class="panel"><h2>Check an address</h2><label for="url">URL or hostname</label><input id="url" type="text" placeholder="example.com" autocomplete="off" spellcheck="false"><div class="row"><button id="check">Check locally</button><button id="current">Current tab</button></div><p id="result" role="status" class="small"></p></section>
+<section class="counts"><div class="panel"><b id="warnings">0</b><span class="muted small">Warning pages viewed</span></div><div class="panel"><b id="checks">0</b><span class="muted small">Manual URL checks</span></div></section>
+<footer><div class="row between"><a href="options.html" id="settings">Settings & exceptions</a><span>Local only</span></div></footer>
+</main><script src="ui.js"></script></body></html>

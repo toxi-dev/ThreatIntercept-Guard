@@ -1,11 +1,32 @@
 # ThreatIntercept Guard
 
-Independent ToxiTech Network project for local-first malware inspection and device privacy.
+An independent ToxiTech Network project for local-first malware inspection and device privacy. Original code is free and open source (MIT).
 
-- **Windows/Linux:** on-demand scanner, explainable findings, local engine integrations and signed updates. No continuous real-time protection claim.
-- **Android:** user-authorized file, readable APK and permission inspection; Android app isolation limits coverage. No automatic removal.
-- **Browser Guard:** local malicious-domain protection with opt-in public warning-list updates and local overrides. Firefox permanent installation requires Mozilla signing.
+## Downloads
 
-Official packages and complete component source archives will be published in [GitHub Releases](https://github.com/toxi-dev/ThreatIntercept-Guard/releases). Verify checksums; absence of matches is not a guarantee of safety. No telemetry or private signing keys are distributed.
+| Platform | Latest verified release | Scope |
+| --- | --- | --- |
+| Windows x64 | [0.2.0](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/v0.2.0) | On-demand scanner with local engine integration, file review and signed application updates. |
+| Linux x64 | [0.3.0](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/v0.3.0) | Native scanner, privacy review and opt-in monitored folders while the app remains open. Portable source is available for systems not compatible with the native binary. |
+| Android | [0.1.4](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/android-v0.1.4) | Quick/full/custom inspection of readable APKs and shared files, optional selected-folder monitoring and recoverable quarantine. Android-private and system files remain inaccessible. |
+| Browser Guard | [0.2.0 release](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/v0.2.0) | Local browser blocking with opt-in public malicious-domain warning lists. Firefox permanent installation requires Mozilla signing. |
 
-Original source code is MIT-licensed. Third-party components and threat-intelligence data retain the licenses and attribution in component documentation.
+Keep your OS's real-time protection enabled. A clean or no-match scan is not a guarantee of safety; Guard is not a kernel-level real-time antivirus. Monitoring is opt-in and limited to the documented accessible scope.
+
+## Source and build
+
+- [Desktop source (0.3.0)](desktop/README.md), for Windows and Linux; the Windows 0.3.0 binary still requires native build qualification.
+- [Android source (0.1.4)](android/README.md), native Android controls, with explicit user consent for storage access and monitoring.
+- [Browser source](browser/README.md), local opt-in protection.
+
+The exact component source archives are also linked on [GitHub Releases](https://github.com/toxi-dev/ThreatIntercept-Guard/releases). See [Security](SECURITY.md) for reporting and handling concerns.
+
+## Updates and privacy
+
+Official desktop and Android update channels use the independent pinned RSA-3072 manifest signature; Android releases retain their original Android signer. A verified download does not silently install itself. Definitions and third-party data attribution are documented per component. No private signing keys, malware samples, or personal scan history are distributed. Guard does not upload your files or file hashes.
+
+See [signed update manifests](updates/README.md). Only signed manifests corresponding to exact published GitHub assets belong there.
+
+## License
+
+Original code: [MIT](LICENSE). Third-party components and threat-intelligence data retain the licenses and attribution detailed in the component notices.

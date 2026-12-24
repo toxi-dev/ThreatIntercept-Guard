@@ -1,0 +1,42 @@
+# Optional local Android SHA256 starter indicators (2026-12-24).
+# 33 exact published hashes from three primary research reports. Historical and limited;
+# no claim of comprehensive/current protection. No malware files included.
+# Treat a hash match as an investigation lead. Never infer safety from no match.
+# Source: Unit 42 research (BadPack), https://unit42.paloaltonetworks.com/apk-badpack-malware-tampered-headers/
+0003445778b525bcb9d86b1651af6760da7a8f54a1d001c355a5d3ad915c94cb BadPack (Unit 42)
+015bd2e799049f5e474b80cbbdcd592ce4e2dfbfae183bada86a9b6ec103e25e BadPack (Unit 42)
+131135a7c911bd45db8801ca336fc051246280c90ae5dafc33e68499d8514761 BadPack (Unit 42)
+90c41e52f5ac57b8bd056313063acadc753d44fb97c45c2dc58d4972fe9f9f21 BadPack (Unit 42)
+# Source: Check Point Research (Scarlet Mimic/MobileOrder)
+# https://research.checkpoint.com/2022/never-truly-left-7-years-of-scarlet-mimics-mobile-surveillance-campaign-targeting-uyghurs/
+fd99acc504649e8e42687481abbceb71c730f0ab032357d4dc1e95a6ef8bb7ca MobileOrder (Check Point Research)
+89f350332be1172fc2d64ac8ecd7fd15a09a2bd6e0ab6a7898a48fb3e5c9eac3 MobileOrder (Check Point Research)
+84ce04fd8d1c15046e7d50cd429876f0f5fbca526d7a0a081b6b9a49fe66131f MobileOrder (Check Point Research)
+f876b2a60d4cf7f88925f435f29f89c0393f57a59ec46d490c7e87821f29fc0f MobileOrder (Check Point Research)
+c2cd40f1c21719d4611ff645c7f960d0070c19e8ad12cc55aded7b5a341c89a3 MobileOrder (Check Point Research)
+2e94183fcbc3381071d023a030640aaef64739006b6c22603b94b970cebeeec2 MobileOrder (Check Point Research)
+73729646a7768a5bd4c301842c19b3b16bb190e435af466a731ad36544982098 MobileOrder (Check Point Research)
+13e457ce16c0fe24ad0f4fe41a6ad251ebffb2fdaaebe7df094d7852ba0cfdc6 MobileOrder (Check Point Research)
+155d0707858cbb18ed5ecb4d98009288e4c5a1e68275d9db5b2390f204636431 MobileOrder (Check Point Research)
+0703185a3e206b8da96a86f4bbcb750b48bbec8b2fc2598eed8603e4027cf4ae MobileOrder (Check Point Research)
+be0ae4394b8592cd1325b86669fa78f9ccd320d23f839e81001138be914a760f MobileOrder (Check Point Research)
+990e50ce20706be80b4d62367ff6ed615d6dd04551b42cfd80b1a8950065b646 MobileOrder (Check Point Research)
+633739c3b51715516fb226b3b9c693530d8ef715ac19093cdf6aaf108149b91f MobileOrder (Check Point Research)
+e959dc221a8667cde8b9ff080d078e60ed1e8bf5a3c6f1f352919c9b8f696830 MobileOrder (Check Point Research)
+e3ee0ccfb01e2effd49feddb252781baa2a05f8360d5cf949d09e3add1e73e4d MobileOrder (Check Point Research)
+126e41c231c1b5a25584e27d47132d0d243da155e6a70517d08dbf611201fdca MobileOrder (Check Point Research)
+ed3aa8e58d65c81df2f18e970456225b7c2b78e4add4dea556298a915b8fef1a MobileOrder (Check Point Research)
+35adf82e2ace8fe0ddfd50b21dad274df40696f5dfcdf7372fe63eed8bbed869 MobileOrder (Check Point Research)
+03004ccc23033a09532bea7dfa08c8dfa85814a15f5e3aedb924a028bcd6f908 MobileOrder (Check Point Research)
+afcbf339d1c0a6174f93425cd1b8ba50979132856f0c333865a62d7c6e8a3084 MobileOrder (Check Point Research)
+91c34071622b678b2f64a8b896c7898cceff658764eb0ae5e100b3d4d868a664 MobileOrder (Check Point Research)
+549ea085fbb23729ee000721938d95ea38ff2e70a63af1d4aa8db6b7b3458f6f MobileOrder (Check Point Research)
+ba08ee68d9218e0aaa3384bcb2ab281fd8273fe40aee65c300adbf85120cbc7b MobileOrder (Check Point Research)
+# Source: Check Point Research (Rafel RAT)
+# https://research.checkpoint.com/2024/rafel-rat-android-malware-from-espionage-to-ransomware-operations/
+d1f2ed3e379cde7375a001f967ce145a5bba23ca668685ac96907ba8a0d29320 Rafel RAT (Check Point Research)
+442fbbb66efd3c21ba1c333ce8be02bb7ad057528c72bf1eb1e07903482211a9 Rafel RAT (Check Point Research)
+344d577a622f6f11c7e1213a3bd667a3aef638440191e8567214d39479e80821 Rafel RAT (Check Point Research)
+c94416790693fb364f204f6645eac8a5483011ac73dba0d6285138014fa29a63 Rafel RAT (Check Point Research)
+9b718877da8630ba63083b3374896f67eccdb61f85e7d5671b83156ab182e4de Rafel RAT (Check Point Research)
+5148ac15283b303357107ab4f4f17caf00d96291154ade7809202f9ab8746d0b Rafel RAT (Check Point Research)

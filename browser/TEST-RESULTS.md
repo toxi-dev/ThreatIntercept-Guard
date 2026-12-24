@@ -1,0 +1,11 @@
+# ThreatIntercept Guard 0.1.0 verification — 24 Dec 2026
+
+- Node.js 24 offline unit/state integration suite: **9 passed, 0 failed**.
+- Validates input bounds, Unicode/ASCII normalization, rejects invalid hosts and known public/shared-platform suffixes including Github Pages, and preserves domain/subdomain boundaries.
+- Tests verify chunked DNR rule data, unique IDs, full domain inclusion, local URL classification, temporary allow rule priority and scope, and expiry.
+- Mock browser API integration verifies no feed download until opt-in, fixed URL/credentials omission, HTTP conditional update metadata, replacement removing obsolete domains, atomic DNR failure/network/malformed feed preserving original rule data, no unauthorized external messages, exception and disable paths.
+- Real HTTPS warning list parser tested against the official CERT Polska active-domain source at 22:54 and again after the PSL safety guard. **130,308 entries**, **130,308 unique accepted**, **0 invalid/excluded**, **0 duplicates**, **1,630 generated DNR rules** (815 redirect + 815 subresource block). No listed sites visited; no feed data included in deliverable.
+- PSL official data snapshot 2026-12-23, commit fb7b2f6c14cfb03225337305b59adbc9a0fadc1e bundled with unmodified source and license.
+- Chrome and Firefox archives built and archive integrity/manifest checked. No remote scripts; all JS/CSS/assets local.
+- **Native runtime verification blocked**: downloaded Google's official Chrome for Testing 151.0.7922.34 in isolated cloud project. It reported the version but could not start a disposable browser profile because the managed execution sandbox denies the process singleton's Unix-domain socket (`socket() failed: Operation not permitted`). No user browser or HP/Acer service was touched. No attempt to bypass sandbox restrictions. `tests/native_chromium.py` is the reproducible native test script for a suitable workstation with Chrome for Testing and Playwright installed; it maps synthetic fixtures to loopback and never navigates listed URLs. Native DNR installation, redirect and real popup behavior still need that run.
+- Firefox unsigned XPI only: no permanent install until signed by Mozilla; Cyphra's signed add-on security policy must remain intact. Native Firefox/Cyphra/Android browser compatibility unverified.

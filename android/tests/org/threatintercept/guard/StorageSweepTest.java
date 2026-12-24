@@ -1,0 +1,12 @@
+package org.threatintercept.guard;
+import java.nio.file.*;import java.io.*;import java.util.*;import java.util.concurrent.atomic.AtomicBoolean;
+public final class StorageSweepTest {
+ public static void main(String[] args)throws Exception {
+  Path root=Files.createTempDirectory("guard-shared-fixture-"),outside=Files.createTempFile("guard-outside-fixture-",".txt");
+  try {Files.write(root.resolve("allowed.txt"),new byte[]{1,2,3});Files.createDirectories(root.resolve("Android/data/pkg"));Files.write(root.resolve("Android/data/pkg/private.txt"),new byte[]{4,5});Files.createDirectories(root.resolve("Android/obb/pkg"));Files.write(root.resolve("Android/obb/pkg/private.txt"),new byte[]{6});Files.createDirectories(root.resolve("Android/media/pkg"));Files.write(root.resolve("Android/media/pkg/media.txt"),new byte[]{7,8});Files.createSymbolicLink(root.resolve("outside-link"),outside);Files.createSymbolicLink(root.resolve("loop"),root);
+   List<String> seen=new ArrayList<>(),skip=new ArrayList<>();AtomicBoolean stop=new AtomicBoolean();StorageSweep.Visitor sink=new StorageSweep.Visitor(){public void scan(Path p,InputStream in)throws Exception{seen.add(p.getFileName().toString());while(in.read()!=-1){} }public void skip(String reason){skip.add(reason);}};
+   StorageSweep.Totals totals=StorageSweep.scan(Arrays.asList(root,root),stop,100,100,sink);if(totals.roots!=1||totals.bytes!=5||seen.size()!=2||!seen.contains("allowed.txt")||!seen.contains("media.txt")||skip.size()<4||seen.contains("private.txt"))throw new AssertionError("Unexpected scope: "+seen+" / "+skip);
+   seen.clear();StorageSweep.Totals limited=StorageSweep.scan(Collections.singleton(root),stop,1,100,sink);if(!limited.limited||!seen.isEmpty())throw new AssertionError("Object cap not enforced");stop.set(true);StorageSweep.Totals cancelled=StorageSweep.scan(Collections.singleton(root),stop,100,100,sink);if(cancelled.roots!=0)throw new AssertionError("Cancelled traversal ran");stop.set(false);seen.clear();StorageSweep.Totals bytes=StorageSweep.scan(Collections.singleton(root),stop,100,1,sink);if(bytes.bytes>1||!seen.isEmpty())throw new AssertionError("Byte cap not enforced");System.out.println("StorageSweep PASS: shared files + Android/media, protected Android/data and obb excluded, symlink/loop skipped, canonical roots deduplicated, bounded objects/bytes, cancellation.");
+  }finally{try(java.util.stream.Stream<Path> paths=Files.walk(root)){paths.sorted(Comparator.reverseOrder()).forEach(p->{try{Files.delete(p);}catch(IOException ignored){}});}Files.delete(outside);}
+ }
+}

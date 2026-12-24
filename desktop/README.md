@@ -1,0 +1,87 @@
+# ThreatIntercept Guard 0.3.0
+
+A fully open-source, local-first endpoint scanner for Windows and Linux. Guard reads every accessible byte of selected regular files, computes SHA-256, applies bounded static file analysis, and integrates with installed malware engines. It is an on-demand scanner with opt-in continuous folder monitoring, not a kernel-level real-time antivirus. No tool can reliably determine the purpose or maliciousness of every program solely by analyzing bytes.
+
+## Run
+
+- **Windows x64 standalone:** extract the entire release archive and double-click `ThreatInterceptGuard.exe`; the `CLI` subfolder contains the terminal app. The standalone runtime is bundled; no Python or administrator privileges needed for basic scans. Unsigned Windows packages may display an unknown-publisher warning. Verify the signed official release manifest and package SHA-256 before use. Do not disable your existing antivirus.
+- **Linux x64 standalone:** extract the entire release archive and run `./Launch\ Guard.sh` or `App/ThreatInterceptGuard`. The native package is built on Debian 13/glibc 2.41. A working X11/XWayland environment is required. Older glibc distributions and ARM should use the portable source package instead. Native CLI: `CLI/ThreatInterceptGuardCLI`.
+- **Linux portable source:** extract and run `./launch-guard.sh`; requires Python >=3.10 and Tk (`python3-tk` on Debian/Ubuntu). `./install-linux.sh` adds a per-user app-menu entry without root privileges. Windows source users can run `Launch Guard.cmd` with Python and Tk installed.
+- **Any supported Python platform:** `python -m guard --version` or `python -m guard gui`.
+
+## Scan and review
+
+Quick scan inspects common personal folders; full scan covers accessible local volumes; custom lets you choose a file/folder. All readable regular-file bytes are streamed through SHA-256 in 1 MiB blocks. The first 256 KiB are sampled for contextual static analysis. Paths that cannot be accessed, links/reparse points, virtual/system special files, and files that change while reading are marked skipped, errors, or incomplete. No malicious software is executed. No automatic deletion.
+
+`DETECTED` means a confirmed local malware-engine signal or exact harmless standard EICAR test hash. `REVIEW` means a static pattern, privacy issue, third-party exact hash match, or uncertain engine result; these are not confirmed malware. `NO_MATCH` is not a safety guarantee. `HASH_ONLY` explicitly means no broad malware engine is available. Engine file/scan limits may produce incomplete results. Keep your OS's real-time protection enabled.
+
+Quarantine only acts after explicit selection and confirmation on confirmed detections in ordinary personal directories, with stable identity/digest, same filesystem, non-elevated session and link safety checks. It is reversible; restore never overwrites an existing file. Imported feed matches cannot authorize confirmed malware quarantine or permanent deletion; only opt-in reversible review isolation in eligible monitored folders is permitted. Reports/history are local; scan history stores summary counts, not private file paths or hashes. The CLI can explicitly export all individual rows into a new local JSONL file.
+
+## Continuous folder protection (new in 0.3)
+
+Open **Monitor**, select one to eight distinct folders within Downloads, Desktop or Documents, choose an action for confirmed threats and explicitly start. Guard first observes existing files; then scans stable new/changed regular files after two polls, at approximately four-second intervals (plus engine scan time). It polls at most 30,000 directory entries and scans up to 12 pending files per cycle. Large folders and command-line ClamAV scans may take longer; local clamd is recommended. No kernel-level execution interception, memory scanning or all-device real-time coverage. Guard runs monitoring only while the app remains open (minimize is fine); closing it stops monitoring. No stealth service or autorun.
+
+Choose one confirmed-threat action per session:
+
+- **Notify** (default): read-only, file untouched.
+- **Quarantine**: explicitly enable safe, reversible isolation of confirmed real-engine detections.
+- **Permanently delete**: a second typed confirmation (`DELETE CONFIRMED`) is required. Guard first moves the confirmed payload into private quarantine and verifies the digest/identity, then deletes that quarantined copy, retaining audit metadata. This is irreversible and an engine false positive could destroy a legitimate file; it does not promise secure erasure on modern storage. The harmless EICAR test is notification-only for all automatic policies.
+
+Optional **Temporarily isolate eligible unconfirmed indicators**: local indicator matches or malware-oriented heuristic signals may be held in reversible quarantine, awaiting your review. Guard notifies you and provides the same local quarantine/restore workflow; it does NOT auto-delete uncertain findings. Privacy-only findings, sensitive/hidden/system paths, linked files, shared-writable paths, non-owned files, different filesystems and elevated sessions are refused for automatic mutation. Windows checks owner SID and rejects broad write/delete DACL grants to unrelated identities; unknown ACL layouts fail closed. Existing quarantines made in earlier versions without recorded confirmation cannot be permanently purged.
+
+Native notifications are requested using a fixed-text Windows native notification balloon or Linux `notify-send` if available, subject to OS settings and focus assist. Guard always retains in-app alerts; locally saved alert records include file path, time, short evidence and action (no contents and no transmission). To restore or permanently delete a selected quarantine item, stop monitoring first. A restore may reintroduce a threat, so use care. Guard never alters or disables OS protection.
+
+## Antivirus engines and threat intelligence
+
+- Install [official ClamAV](https://docs.clamav.net/manual/Installing.html) and its definitions. Guard prefers a known local UNIX clamd socket on Linux (fast); it falls back to trusted installed clamscan (slower). No malware samples or scanned file data are uploaded. `freshclam` is invoked only by explicit update action; native ClamAV verifies official definitions. Refer to [official database documentation](https://docs.clamav.net/manual/Usage/SignatureManagement.html).
+- Windows: Guard checks active Microsoft Defender status. An explicit elevated batch scan uses Microsoft's documented `MpCmdRun -Scan -ScanType 3 -File <path> -DisableRemediation`. Exit status is not a per-file clean verdict. Existing Defender cloud/sample submission and real-time policies remain active and are not changed. Update Defender definitions using the official installed `MpCmdRun -SignatureUpdate` after confirming; no privilege escalation is automatic. [Microsoft official documentation](https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus).
+- A local SQLite indicator store supports multiple SHA-256 sources. Import a UTF-8 text file containing one 64-character hexadecimal SHA-256 per line, optionally followed by a tab and a short label. `#` comments are allowed. Imports record provenance, time, source file digest and row count; replacing a source is atomic. Local and community feed hits are **review-only**, never automatic deletion/quarantine.
+- **MalwareBazaar** optional refresh downloads metadata for the newest 100 public submissions via the official abuse.ch API. Requires the user's own Auth-Key and acceptance of its [API terms](https://bazaar.abuse.ch/api/). Auth-Key is only held in memory during the request; it is not saved. Never queries any of your device's file hashes, names, contents or other private data, never downloads malware samples, never uploads. This is a recent metadata snapshot, not the entire database. Independently authenticated, curated threat hash lists may also be imported manually. Adding more sources never means all malware can be identified.
+
+## Application updates
+
+Updates page contacts the official `toxi-dev/ThreatIntercept-Guard` GitHub release channel only when you click Check for updates. Guard pins the publisher's RSA-3072 public key (DER SHA-256 `9a774eb3401966e5ceab3dbd112dae2b893539da175466e01b968d69e6a889cf`). It verifies SHA-256/PKCS#1 v1.5 signatures of exact UTF-8 manifest payload bytes, strict schema, expected platform, monotonic version/code, exact official GitHub asset URL and signed size/digest. Downloads are streamed to a unique temporary file, verified again on disk, then published without overwriting existing files. The app does not execute or silently install an update. After download, close Guard, extract the new package into a new directory, and start it. The manifest channel must actually be published by the maintainer; missing/unavailable/invalid responses are shown as errors, not as “up to date.”
+
+Linux x64 official binary release assumes glibc 2.41 or newer until older systems are qualified. Portable/ARM users should select the corresponding source package manually.
+
+## CLI examples
+
+```
+python -m guard scan --quick --all
+python -m guard scan /path/to/selected/folder --privacy --report report.jsonl
+python -m guard engine
+python -m guard update-signatures --yes
+python -m guard defender-status
+python -m guard update-defender --yes
+python -m guard intel-import verified-hashes.txt --name 'Authorized local feed' --confirm
+python -m guard intel-list
+python -m guard intel-refresh-bazaar --yes
+python -m guard intel-remove 'Authorized local feed' --confirm
+python -m guard check-app-update --yes
+python -m guard check-app-update --yes --download-dir /path/to/personal/downloads
+python -m guard quarantine-list
+python -m guard monitor "$HOME/Downloads" --confirm
+python -m guard monitor "$HOME/Downloads" --confirmed-action quarantine --isolate-review --confirm
+python -m guard monitor-alerts
+python -m guard purge <confirmed-quarantine-id> --confirm
+```
+
+Exit code 0 = completed without warnings or detections when actual engine coverage is available; 1 = at least one confirmed detection; 2 = review, incomplete, hash-only, or operation error. `--full` may be slow. `--engine none` is explicitly hash-only/static analysis (not a malware-engine verdict).
+
+## Build and verification
+
+Python standard library only for the application; Tk for desktop interface. Frozen packages use PyInstaller 6.22.3. To build a local portable binary, create an isolated Python venv, install pinned PyInstaller from official PyPI, then:
+
+```
+pyinstaller --onedir --windowed --noupx --name ThreatInterceptGuard --add-data 'guard/assets:guard/assets' Guard.pyw
+pyinstaller --onedir --console --noupx --name ThreatInterceptGuardCLI GuardCLI.py
+python -m unittest discover -s tests -v
+```
+
+On Windows use `--icon guard/assets/guard.ico --version-file version-info.txt` for GUI metadata. Do not package private signing keys, build logs, or personal scan history. Production signing is done separately; the verification key is public. Tests generate disposable test signing keys with OpenSSL, never include the production private key.
+
+Version 0.3.0 source regression: 43 passed, one platform/sandbox-dependent UNIX socket test skipped. Monitoring synthetic tests verify active background polling and alert delivery via a test notification route, confirmed quarantine and irreversible purge of isolated synthetic payloads, unconfirmed hold/restore, EICAR notification-only, unsafe/shared/link and changed-file refusals, cancellation and traversal caps. No actual malware is used; native notification display is OS-dependent and not exercised on the user’s desktop. Test fixtures are harmless synthetic data, including an independently verified real ClamAV metadata-signature test in 0.1.0 and the standard harmless EICAR test. Real official ClamAV 1.5.5 freshclam database update was verified in isolated cloud (daily, main, bytecode). No sample malware was used. Source tests verify real RSA signatures with disposable keys, reject tampering/rollback/wrong platform/unknown origins, reject corrupt and wrong-size downloads, verify successful and collision-free download, and ensure feed metadata requests contain no local hashes. Actual MalwareBazaar online authentication requires user's key and has not been live-tested. Production signed manifests depend on actual public release publication. The 0.1.0 frozen Windows GUI and CLI passed native smoke tests; 0.3.0 package-specific tests are listed in each package's build manifest. Native Linux graphics could not be visually verified in the headless build cloud; no false claim of graphical verification.
+
+## License
+
+Source: MIT. See `LICENSE`. Bundled distribution runtimes retain their upstream license notices. ClamAV and Defender are separately installed external engines; their licensing and policies remain their own. No bundled malware database, private signing key, or real malware samples.

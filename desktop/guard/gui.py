@@ -1,0 +1,513 @@
+"""Desktop GUI. All controls invoke the same audited scanner engine."""
+from __future__ import annotations
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox, simpledialog
+import queue, threading, json, time, os, sys
+from pathlib import Path
+from . import core, intel, monitor, updates, release_config, __version__
+BG="#101113";SIDEBAR="#151619";PANEL="#1B1D21";PANEL2="#27292F";TEXT="#F6F5F3";MUTED="#AEB4BE";RED="#E03144";GREEN="#85D8AC";AMBER="#F5BC6F";BORDER="#2F3239"
+FONT=("Segoe UI" if os.name=="nt" else "DejaVu Sans",10)
+ASSETS=Path(__file__).parent/"assets"
+STATUS={"detected":"Detected","review":"Review","incomplete":"Incomplete","errors":"Access error","skipped":"Skipped","hash_only":"Hash only","no_match":"No signature match"}
+def format_bytes(n):
+    for unit in ("B","KiB","MiB","GiB","TiB"):
+        if n<1024 or unit=="TiB":return f"{n:.1f} {unit}"
+        n/=1024
+class GuardApp:
+    def __init__(self,root):
+        self.root=root;root.title("ThreatIntercept Guard");root.geometry("1260x820");root.minsize(1050,760);root.configure(bg=BG)
+        self.style=ttk.Style(root);self.style.theme_use("clam")
+        self.style.configure(".",font=FONT,background=PANEL,foreground=TEXT)
+        self.style.configure("TButton",padding=(13,9),background=PANEL2,foreground=TEXT,borderwidth=0,lightcolor=PANEL2,darkcolor=PANEL2,focuscolor=RED)
+        self.style.map("TButton",background=[("active","#343A44"),("disabled","#24262C")],foreground=[("disabled","#6B7382")])
+        self.style.configure("Accent.TButton",background=RED,foreground="white",font=(FONT[0],10,"bold"),lightcolor=RED,darkcolor=RED)
+        self.style.map("Accent.TButton",background=[("active","#EA394B"),("disabled","#472A32")])
+        self.style.configure("Treeview",rowheight=33,background=PANEL,fieldbackground=PANEL,foreground=TEXT,borderwidth=0)
+        self.style.configure("Treeview.Heading",background=PANEL2,foreground=MUTED,padding=(8,8),font=(FONT[0],9,"bold"),borderwidth=0)
+        self.style.map("Treeview",background=[("selected","#3C3038")],foreground=[("selected","white")])
+        self.style.configure("Horizontal.TProgressbar",background=RED,troughcolor=PANEL2,borderwidth=0,lightcolor=RED,darkcolor=RED)
+        self.style.configure("TCheckbutton",background=PANEL,foreground=TEXT)
+        self.style.map("TCheckbutton",background=[("active",PANEL)])
+        self.mode=tk.StringVar(value="quick");self.privacy=tk.BooleanVar(value=True);self.history_enabled=tk.BooleanVar(value=True)
+        self.engine=core.Engine();self.engine_text=tk.StringVar(value="Checking local malware engine…");self.defender_text=tk.StringVar(value="Checking Windows Defender status…" if os.name=="nt" else "Windows Defender is Windows-only");self.state=tk.StringVar(value="Ready")
+        self.progress_path=tk.StringVar(value="No active scan");self.counts=core.summary_counter();self.last_summary=None;self.findings={};self.selected_roots=[];self.log_limit=4000
+        self.queue=queue.Queue(maxsize=256);self.cancel=threading.Event();self.worker=None;self.page=None;self.scan_running=False;self.update_running=False;self.closed=False;self.row_map={}
+        self.nav={};self.release=None;self.update_status=tk.StringVar(value="Not checked yet");self.update_progress=tk.StringVar(value="");self.last_action=tk.StringVar(value="No recent update");self.engine_available=False;self.defender_available=False;self.update_kind=""
+        self.monitor_running=False;self.monitor_cancel=threading.Event();self.monitor_roots=[];self.monitor_policy=tk.StringVar(value="notify");self.monitor_review=tk.BooleanVar(value=False);self.monitor_native=tk.BooleanVar(value=True);self.monitor_status=tk.StringVar(value="Folder monitoring off");self.monitor_detail=tk.StringVar(value="Choose folders to start monitoring.");self.monitor_notice=tk.StringVar(value="");self.monitor_alerts=monitor.read_alerts();self.monitor_events=0
+        self.create_shell()
+        self.show("Overview")
+        root.protocol("WM_DELETE_WINDOW",self.on_close)
+        root.after(100,self.drain)
+        self.probe_engine()
+        if os.name=="nt":threading.Thread(target=lambda:self.queue.put(("defender_status",core.defender_status())),daemon=True).start()
+    def label(self,parent,text="",size=10,fg=TEXT,bg=PANEL,bold=False,**kw):
+        return tk.Label(parent,text=text,font=(FONT[0],size,"bold" if bold else "normal"),fg=fg,bg=bg,anchor="w",**kw)
+    def frame(self,parent,bg=PANEL,**kw):return tk.Frame(parent,bg=bg,**kw)
+    def create_shell(self):
+        self.sidebar=self.frame(self.root,SIDEBAR,width=212);self.sidebar.pack(side="left",fill="y");self.sidebar.pack_propagate(False)
+        brand=self.frame(self.sidebar,SIDEBAR);brand.pack(fill="x",padx=20,pady=(28,25))
+        try:
+            self.icon=tk.PhotoImage(file=ASSETS/"guard-icon.png")
+            # logo file is 512+; scale down for sidebar only
+            factor=max(1,self.icon.width()//42);self.small_icon=self.icon.subsample(factor)
+            tk.Label(brand,image=self.small_icon,bg=SIDEBAR).pack(side="left",padx=(0,8))
+            self.root.iconphoto(True,self.icon)
+            if os.name=="nt" and (ASSETS/"guard.ico").exists():self.root.iconbitmap(str(ASSETS/"guard.ico"))
+        except (tk.TclError,OSError):pass
+        names=self.frame(brand,SIDEBAR);names.pack(side="left",fill="x",expand=True)
+        self.label(names,"THREATINTERCEPT",8,RED,SIDEBAR,True).pack(anchor="w")
+        self.label(names,"Guard",19,TEXT,SIDEBAR,True).pack(anchor="w")
+        for heading,items in (("PROTECTION",("Overview","Monitor","Scan","Results","Quarantine")),("INTELLIGENCE",("Updates","Privacy","History","Settings"))):
+            self.label(self.sidebar,heading,8,MUTED,SIDEBAR,True).pack(anchor="w",padx=22,pady=(18,7))
+            for title in items:
+                b=tk.Button(self.sidebar,text=title,bg=SIDEBAR,fg=MUTED,activebackground=PANEL2,activeforeground=TEXT,relief="flat",bd=0,anchor="w",padx=20,pady=9,font=(FONT[0],11),command=lambda t=title:self.show(t),cursor="hand2")
+                b.pack(fill="x",padx=10,pady=1);self.nav[title]=b
+        foot=self.frame(self.sidebar,SIDEBAR);foot.pack(side="bottom",fill="x",padx=22,pady=25)
+        self.label(foot,"LOCAL-FIRST",8,GREEN,SIDEBAR,True).pack(anchor="w")
+        self.label(foot,"No uploads. No telemetry.",8,MUTED,SIDEBAR).pack(anchor="w",pady=(5,0))
+        self.label(foot,f"Version {__version__}",8,MUTED,SIDEBAR).pack(anchor="w",pady=(5,0))
+        self.main=self.frame(self.root,BG);self.main.pack(side="left",fill="both",expand=True)
+        self.top=self.frame(self.main,BG);self.top.pack(fill="x",padx=30,pady=(26,16))
+        self.header=self.label(self.top,"",26,TEXT,BG,True);self.header.pack(side="left")
+        tk.Label(self.top,textvariable=self.state,bg=PANEL2,fg=TEXT,padx=12,pady=8,font=(FONT[0],9,"bold")).pack(side="right")
+        self.body=self.frame(self.main,BG);self.body.pack(fill="both",expand=True,padx=30,pady=(0,24))
+        self.footer=self.frame(self.main,SIDEBAR);self.footer.pack(side="bottom",fill="x")
+        tk.Label(self.footer,textvariable=self.engine_text,bg=SIDEBAR,fg=MUTED,font=(FONT[0],9),anchor="w",padx=16,pady=8).pack(fill="x")
+    def show(self,page):
+        self.page=page;self.header.configure(text=page)
+        for k,b in self.nav.items():b.configure(bg=PANEL2 if k==page else SIDEBAR,fg=TEXT if k==page else MUTED,font=(FONT[0],11,"bold" if k==page else "normal"))
+        for child in self.body.winfo_children():child.destroy()
+        getattr(self,"page_"+page.lower())()
+    def card(self,title,subtitle=None,parent=None):
+        f=self.frame(parent or self.body,PANEL,highlightbackground=BORDER,highlightthickness=1);f.pack(fill="x",pady=(0,14))
+        inner=self.frame(f);inner.pack(fill="x",padx=22,pady=19)
+        self.label(inner,title,14,TEXT,PANEL,True).pack(anchor="w")
+        if subtitle:self.label(inner,subtitle,10,MUTED,PANEL,False,wraplength=730,justify="left").pack(anchor="w",pady=(8,0))
+        return inner
+    def page_overview(self):
+        hero=self.frame(self.body,"#181A1D",highlightbackground=BORDER,highlightthickness=1);hero.pack(fill="x",pady=(0,18))
+        stripe=self.frame(hero,RED,width=5);stripe.pack(side="left",fill="y")
+        left=self.frame(hero,"#181A1D");left.pack(side="left",fill="both",expand=True,padx=25,pady=22)
+        self.label(left,"THREATINTERCEPT / PROTECTION CENTER",8,RED,"#181A1D",True).pack(anchor="w")
+        self.label(left,"Know what's on your device.",25,TEXT,"#181A1D",True).pack(anchor="w",pady=(11,6))
+        self.label(left,"Inspect files with local malware engines and threat intelligence.\nEvery finding includes the evidence behind it.",11,MUTED,"#181A1D",justify="left").pack(anchor="w",pady=(0,17))
+        buttons=self.frame(left,"#181A1D");buttons.pack(anchor="w")
+        ttk.Button(buttons,text="Quick scan",style="Accent.TButton",command=lambda:self.start("quick")).pack(side="left",padx=(0,9))
+        ttk.Button(buttons,text="Scan options",command=lambda:self.show("Scan")).pack(side="left",padx=(0,8));ttk.Button(buttons,text="Folder protection",command=lambda:self.show("Monitor")).pack(side="left")
+        right=self.frame(hero,"#181A1D");right.pack(side="right",padx=(6,30),pady=24)
+        try:
+            self.hero_icon=self.icon.subsample(max(1,self.icon.width()//125));tk.Label(right,image=self.hero_icon,bg="#181A1D").pack()
+        except (AttributeError,tk.TclError):pass
+        self.label(right,"MONITORING" if self.monitor_running else "ON-DEMAND",9,GREEN if self.monitor_running else MUTED,"#181A1D",True).pack(pady=(8,0))
+        summary=self.last_summary or (core.read_history()[-1] if core.read_history() else None)
+        counts=summary["counts"] if summary else core.summary_counter()
+        row=self.frame(self.body,BG);row.pack(fill="x",pady=(0,18))
+        for idx,(label,val,color,desc) in enumerate((("FILES INSPECTED",counts["files"],TEXT,"Last recorded scan"),("DETECTIONS",counts["detected"],RED,"Confirmed engine signals"),("NEEDS ATTENTION",counts["review"]+counts["incomplete"]+counts["errors"],AMBER,"Review and access warnings"))):
+            f=self.frame(row,PANEL,highlightbackground=BORDER,highlightthickness=1);f.pack(side="left",expand=True,fill="both",padx=(0,10 if idx<2 else 0))
+            self.label(f,label,9,MUTED,PANEL,True).pack(anchor="w",padx=17,pady=(14,4))
+            self.label(f,f"{val:,}",27,color,PANEL,True).pack(anchor="w",padx=17)
+            self.label(f,desc,9,MUTED,PANEL).pack(anchor="w",padx=17,pady=(5,13))
+        c=self.card("Protection status")
+        tk.Label(c,textvariable=self.engine_text,bg=PANEL,fg=TEXT,font=(FONT[0],10),wraplength=690,justify="left",anchor="w").pack(fill="x",pady=(8,4))
+        if os.name=="nt":tk.Label(c,textvariable=self.defender_text,bg=PANEL,fg=TEXT,font=(FONT[0],10),anchor="w",wraplength=690,justify="left").pack(fill="x",pady=(4,4))
+        try:rows=intel.sources();total=sum(i['count'] for i in rows);feed=f"{len(rows)} local sources · {total:,} SHA-256 indicators"
+        except Exception:feed="Local indicator database unavailable"
+        self.label(c,feed,10,MUTED,PANEL).pack(anchor="w",pady=3)
+        tk.Label(c,textvariable=self.monitor_status,bg=PANEL,fg=GREEN if self.monitor_running else MUTED,font=(FONT[0],10),anchor="w").pack(fill="x",pady=3)
+        self.label(c,"No-match results are not a guarantee of safety. Keep device real-time protection enabled.",9,MUTED,PANEL,wraplength=720,justify="left").pack(anchor="w",pady=(9,0))
+        actions=self.frame(c);actions.pack(anchor="w",pady=(12,0));ttk.Button(actions,text="Open update center",command=lambda:self.show("Updates")).pack(side="left",padx=(0,8));ttk.Button(actions,text="Review scan results",command=lambda:self.show("Results")).pack(side="left")
+    def page_monitor(self):
+        c=self.card("Continuous folder protection")
+        tk.Label(c,textvariable=self.monitor_status,bg=PANEL,fg=GREEN if self.monitor_running else MUTED,font=(FONT[0],14,"bold"),anchor="w").pack(fill="x",pady=(8,4))
+        tk.Label(c,textvariable=self.monitor_detail,bg=PANEL,fg=MUTED,font=(FONT[0],9),anchor="w",wraplength=730,justify="left").pack(fill="x",pady=(0,5))
+        self.label(c,"Scans new and changed files in selected personal folders while Guard remains open. Stable files only; not a kernel hook or full-device execution blocker.",9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w")
+        row=self.frame(c);row.pack(fill="x",pady=(8,5));self.monitor_folder_label=self.label(row,", ".join(core.safe_display(r) for r in self.monitor_roots) if self.monitor_roots else "No folders selected",9,TEXT,PANEL,wraplength=625,justify="left");self.monitor_folder_label.pack(side="left",fill="x",expand=True)
+        ttk.Button(row,text="Add folder",command=self.monitor_choose,state="disabled" if self.monitor_running else "normal").pack(side="right",padx=(5,0));ttk.Button(row,text="Clear",command=self.monitor_clear,state="disabled" if self.monitor_running else "normal").pack(side="right")
+        policy_row=self.frame(c);policy_row.pack(fill="x",pady=(6,4));self.label(policy_row,"Confirmed threat",10,TEXT,PANEL,True).pack(side="left",padx=(0,12))
+        for choice,title in (("notify","Notify"),("quarantine","Quarantine"),("purge","Permanently delete")):
+            rb=tk.Radiobutton(policy_row,text=title,variable=self.monitor_policy,value=choice,bg=PANEL,fg=TEXT,selectcolor=PANEL2,activebackground=PANEL,activeforeground=TEXT,font=(FONT[0],10),state="disabled" if self.monitor_running else "normal");rb.pack(side="left",padx=(0,6))
+        ttk.Checkbutton(c,text="Temporarily isolate eligible unconfirmed indicators pending my review",variable=self.monitor_review,state="disabled" if self.monitor_running else "normal").pack(anchor="w",pady=4)
+        ttk.Checkbutton(c,text="Request native OS notifications (in-app alerts always retained)",variable=self.monitor_native,state="disabled" if self.monitor_running else "normal").pack(anchor="w",pady=4)
+        row=self.frame(c);row.pack(fill="x",pady=(8,0));ttk.Button(row,text="Start monitoring",style="Accent.TButton",command=self.begin_monitor,state="disabled" if self.monitor_running else "normal").pack(side="left",padx=(0,8));ttk.Button(row,text="Stop monitoring",command=self.stop_monitor,state="normal" if self.monitor_running else "disabled").pack(side="left")
+        tk.Label(c,textvariable=self.monitor_notice,bg=PANEL,fg=AMBER,font=(FONT[0],9),anchor="w",wraplength=730,justify="left").pack(fill="x",pady=(4,0))
+        self.label(self.body,"Recent monitoring alerts",13,TEXT,BG,True).pack(anchor="w",pady=(0,6))
+        table=ttk.Treeview(self.body,columns=("status","path","action"),show="headings",height=4,selectmode="browse")
+        for col,title,w in (("status","Result",100),("path","File",300),("action","Action",365)):table.heading(col,text=title);table.column(col,width=w,minwidth=70)
+        table.pack(fill="both",expand=True);self.monitor_table=table
+        for i,a in enumerate(reversed(self.monitor_alerts[-100:])):table.insert("","end",iid=str(i),values=(a.get('status',''),a.get('path',''),a.get('action','')))
+        row=self.frame(self.body,BG);row.pack(fill="x",pady=(6,0));ttk.Button(row,text="Review selected alert",command=self.show_monitor_alert).pack(side="left",padx=(0,8));ttk.Button(row,text="Open quarantine",command=lambda:self.show("Quarantine")).pack(side="left")
+    def monitor_choose(self):
+        if self.monitor_running:return
+        p=filedialog.askdirectory(parent=self.root,title="Choose a personal folder to monitor",initialdir=Path.home()/"Downloads")
+        if p:
+            try:policy=monitor.validate_policy(monitor.Policy(tuple(self.monitor_roots+[Path(p)]),native_notifications=False));self.monitor_roots=list(policy.roots)
+            except (OSError,ValueError) as e:messagebox.showwarning("Monitor folder",str(e));return
+            self.show("Monitor")
+    def monitor_clear(self):
+        if not self.monitor_running:self.monitor_roots=[];self.show("Monitor")
+    def begin_monitor(self):
+        if self.scan_running or self.update_running or self.monitor_running:messagebox.showwarning("Monitor","Finish current operation first.");return
+        try:p=monitor.validate_policy(monitor.Policy(tuple(self.monitor_roots),self.monitor_policy.get(),self.monitor_review.get(),self.monitor_native.get()))
+        except (OSError,ValueError) as e:messagebox.showwarning("Monitor",str(e));return
+        detail="Monitor selected folders while Guard stays open, including initial inspection of existing accessible files. No device file or hash is uploaded by Guard."
+        if p.confirmed=='purge':detail+="\n\nPERMANENT DELETION ENABLED: confirmed actual local-engine detections in eligible files will first be moved to quarantine, verified, then permanently deleted with no recovery. This can destroy a false-positive file. No SSD physical-erasure guarantee. Harmless EICAR tests are excluded."
+        elif p.confirmed=='quarantine':detail+="\n\nConfirmed detections in eligible personal files are temporarily isolated."
+        if p.isolate_review:detail+="\n\nEligible uncertain indicators will be moved to reversible quarantine for your decision. Privacy-only findings and unsafe/shared paths are not moved."
+        if not messagebox.askyesno("Enable folder protection",detail+"\n\nStart with these settings?",parent=self.root):return
+        if p.confirmed=='purge':
+            phrase=simpledialog.askstring("Permanent deletion confirmation","Type DELETE CONFIRMED to authorize irreversible automatic deletion during this monitoring session:",parent=self.root)
+            if phrase!='DELETE CONFIRMED':return
+        self.monitor_running=True;self.monitor_cancel=threading.Event();self.monitor_status.set("Starting folder protection…");self.monitor_detail.set("Waiting for stable file observations.");self.monitor_notice.set("")
+        def emit(kind,data):
+            while not self.closed:
+                try:self.queue.put(("monitor",kind,data),timeout=.2);break
+                except queue.Full:
+                    if self.monitor_cancel.is_set() and kind not in ('alert','stopped'):break
+        worker=monitor.FolderMonitor(p,emit,self.monitor_cancel)
+        self.monitor_worker=threading.Thread(target=worker.run,daemon=True);self.monitor_worker.start();self.show("Monitor")
+    def stop_monitor(self):
+        if self.monitor_running:self.monitor_cancel.set();self.monitor_status.set("Stopping folder protection…")
+    def show_monitor_alert(self):
+        ids=self.monitor_table.selection()
+        if not ids:return
+        rows=list(reversed(self.monitor_alerts[-100:]));idx=int(ids[0])
+        if idx>=len(rows):return
+        a=rows[idx];detail=f"{a.get('path','')}\n\n{a.get('action','')}\n{a.get('signature','')}\n"+"\n".join(a.get('evidence',[]))
+        if a.get('quarantine_id'):detail+="\n\nOpen Quarantine to review, restore or keep this file. Permanently delete is available only for confirmed detections. Stop monitoring before restoring."
+        messagebox.showinfo("Monitoring alert",detail,parent=self.root)
+    def page_scan(self):
+        c=self.card("Choose your scan","Quick inspects common personal folders; full scans readable local volumes; custom lets you select a file or directory.")
+        for mode,txt in (("quick","Quick — Downloads, Desktop, Documents"),("full","Full — accessible local volume(s)"),("custom","Custom — select target")):
+            rb=tk.Radiobutton(c,text=txt,variable=self.mode,value=mode,bg=PANEL,fg=TEXT,selectcolor=PANEL2,activebackground=PANEL,activeforeground=TEXT,font=(FONT[0],11),anchor="w",command=self.update_targets)
+            rb.pack(fill="x",pady=5)
+        self.target_label=self.label(c,"",9,MUTED,PANEL,wraplength=710,justify="left");self.target_label.pack(fill="x",pady=(8,10))
+        actions=self.frame(c);actions.pack(fill="x")
+        ttk.Button(actions,text="Choose folder",command=self.pick_folder).pack(side="left",padx=(0,8));ttk.Button(actions,text="Choose file",command=self.pick_file).pack(side="left",padx=(0,8))
+        ttk.Checkbutton(c,text="Include local permission privacy checks (Linux)",variable=self.privacy).pack(anchor="w",pady=10)
+        self.update_targets()
+        p=self.card("Live progress")
+        self.current=self.label(p,self.progress_path.get(),10,MUTED,PANEL,wraplength=730,justify="left");self.current.pack(fill="x",pady=(8,8))
+        self.bar=ttk.Progressbar(p,mode="indeterminate");self.bar.pack(fill="x",pady=(4,9))
+        self.live=self.label(p,self.stats_string(),10,TEXT,PANEL,True);self.live.pack(anchor="w",pady=(2,10))
+        buttons=self.frame(p);buttons.pack(fill="x")
+        self.start_button=ttk.Button(buttons,text="Start scan",style="Accent.TButton",command=lambda:self.start(self.mode.get()));self.start_button.pack(side="left",padx=(0,8))
+        self.stop_button=ttk.Button(buttons,text="Stop",command=self.cancel.set);self.stop_button.pack(side="left",padx=(0,8))
+        ttk.Button(buttons,text="View results",command=lambda:self.show("Results")).pack(side="left")
+        if os.name=="nt":
+            ttk.Button(c,text="Microsoft Defender custom scan",command=self.defender_scan).pack(anchor="w",pady=(9,0))
+        self.sync_progress()
+    def defender_scan(self):
+        if self.scan_running or self.update_running or self.monitor_running:return
+        if not core.elevated():
+            messagebox.showwarning("Microsoft Defender","Microsoft documents that this command requires an elevated session. Reopen Guard manually as administrator for this explicit Defender scan; Guard will not auto-elevate or change security settings.");return
+        p=filedialog.askdirectory(parent=self.root,title="Select local folder for Defender custom scan")
+        if not p:return
+        if not messagebox.askyesno("Defender custom scan","Run Defender's documented custom scan with remediation disabled? This is separate from Guard's byte-level scan. Defender's existing cloud and real-time policies still apply. The service scan may continue after closing a client; Guard will wait and will not cancel other scans."):return
+        self.background_action("Defender custom scan",lambda:core.defender_custom_scan(p))
+    def update_targets(self):
+        if not hasattr(self,"target_label") or not self.target_label.winfo_exists():return
+        mode=self.mode.get()
+        roots=core.quick_roots() if mode=="quick" else core.full_roots() if mode=="full" else self.selected_roots
+        self.target_label.configure(text="Target: "+(", ".join(core.safe_display(r) for r in roots[:6]) if roots else "Choose a file or folder first.")+(" …" if len(roots)>6 else ""))
+    def pick_folder(self):
+        p=filedialog.askdirectory(parent=self.root)
+        if p:self.mode.set("custom");self.selected_roots=[Path(p)];self.update_targets()
+    def pick_file(self):
+        p=filedialog.askopenfilename(parent=self.root)
+        if p:self.mode.set("custom");self.selected_roots=[Path(p)];self.update_targets()
+    def stats_string(self):
+        c=self.counts;return f"{c['files']:,} files  ·  {format_bytes(c['bytes'])} read  ·  {c['detected']} detections  ·  {c['review']} review  ·  {c['incomplete']+c['errors']} incomplete/errors  ·  {c['skipped']} skipped"
+    def page_results(self):
+        self.label(self.body,"Review detections, contextual indicators, and access/coverage warnings. No match is not a guarantee of safety.",10,MUTED,BG,wraplength=730,justify="left").pack(anchor="w",pady=(0,12))
+        self.results_stats=self.label(self.body,self.stats_string(),10,TEXT,BG,True);self.results_stats.pack(anchor="w",pady=(0,10))
+        table=ttk.Treeview(self.body,columns=("status","path","reason"),show="headings",height=10,selectmode="browse")
+        table.heading("status",text="Result");table.heading("path",text="File");table.heading("reason",text="Evidence")
+        table.column("status",width=120,minwidth=100);table.column("path",width=285,minwidth=170);table.column("reason",width=310,minwidth=160)
+        table.tag_configure("detected",foreground="#FF8590");table.tag_configure("review",foreground=AMBER);table.tag_configure("incomplete",foreground=AMBER);table.tag_configure("errors",foreground=AMBER)
+        table.pack(fill="both",expand=True)
+        self.result_table=table;self.row_map={}
+        for iid,item in self.findings.items():self.insert_finding(iid,item)
+        table.bind("<<TreeviewSelect>>",lambda e:self.detail())
+        self.detail_text=tk.Text(self.body,height=7,bg=PANEL,fg=TEXT,font=(FONT[0],10),relief="flat",bd=0,padx=12,pady=10,wrap="word",state="disabled")
+        self.detail_text.pack(fill="x",pady=(12,8));self.set_detail("Select a finding to inspect its evidence.")
+        a=self.frame(self.body,BG);a.pack(fill="x")
+        self.quarantine_button=ttk.Button(a,text="Move confirmed file to quarantine",command=self.do_quarantine,state="disabled");self.quarantine_button.pack(side="left")
+        ttk.Button(a,text="Export retained findings (JSON)",command=self.export_findings).pack(side="right")
+        self.label(self.body,f"Only review-worthy rows are retained (up to {self.log_limit:,}); CLI JSONL export can retain all individual results.",9,MUTED,BG,wraplength=750).pack(anchor="w",pady=10)
+    def insert_finding(self,iid,item):
+        if not self.result_table.winfo_exists():return
+        self.row_map[iid]=item
+        self.result_table.insert("", "end",iid=iid,values=(STATUS.get(item.status,item.status),core.safe_display(item.path),core.safe_display(item.signature or "; ".join(item.evidence))[:180]),tags=(item.status,))
+    def set_detail(self,s):
+        self.detail_text.configure(state="normal");self.detail_text.delete("1.0","end");self.detail_text.insert("1.0",s);self.detail_text.configure(state="disabled")
+    def detail(self):
+        ids=self.result_table.selection()
+        if not ids:return
+        item=self.row_map[ids[0]]
+        self.set_detail(f"{core.safe_display(item.path)}\n{STATUS.get(item.status,item.status)} · {item.file_type or 'unclassified'} · {format_bytes(item.size)}\nSHA-256: {item.sha256 or 'Not available'}\nSignature: {core.safe_display(item.signature or 'None')}\n"+"\n".join(core.safe_display(x) for x in item.evidence))
+        self.quarantine_button.configure(state="normal" if item.confirmed and item.status=="detected" and not self.scan_running else "disabled")
+    def export_findings(self):
+        p=filedialog.asksaveasfilename(defaultextension=".json",filetypes=[("JSON report","*.json")],parent=self.root)
+        if not p:return
+        try:
+            with open(p,"x",encoding="utf-8") as f:json.dump({"version":__version__,"summary":self.last_summary,"retained_findings":[i.as_dict() for i in self.findings.values()]},f,ensure_ascii=True,indent=2)
+            messagebox.showinfo("Export","Report saved locally.")
+        except FileExistsError:messagebox.showwarning("Export","File exists. Choose a new name; Guard never overwrites an export.")
+        except OSError as e:messagebox.showerror("Export",str(e))
+    def do_quarantine(self):
+        ids=self.result_table.selection()
+        if not ids or self.scan_running:return
+        item=self.row_map[ids[0]]
+        if not messagebox.askyesno("Confirm recoverable move",f"Move only this confirmed detection?\n{core.safe_display(item.path)}\n\nNo file is permanently deleted. You can restore it later."):return
+        self.background_action("Quarantine",lambda:core.quarantine(item))
+    def page_quarantine(self):
+        c=self.card("Recoverable isolation","Only explicitly selected, confirmed detections from personal folders can be moved. System files, links, elevated sessions and different filesystems are refused. Restore never overwrites another file.")
+        items=core.quarantine_items();self.label(c,f"{sum(i.get('status')=='quarantined' for i in items)} isolated item(s)",12,TEXT,PANEL,True).pack(anchor="w",pady=(14,0))
+        table=ttk.Treeview(self.body,columns=("status","file","signature"),show="headings",height=10,selectmode="browse")
+        for key,title,width in (("status","State",115),("file","Original path",340),("signature","Signature",260)):table.heading(key,text=title);table.column(key,width=width)
+        for i in items:table.insert("","end",iid=i["id"],values=(i.get("status"),core.safe_display(i.get("original","")),core.safe_display(i.get("signature",""))))
+        table.pack(fill="both",expand=True,pady=(4,12));self.qtable=table
+        row=self.frame(self.body,BG);row.pack(fill="x");ttk.Button(row,text="Restore selected file",command=self.do_restore).pack(side="left",padx=(0,8));ttk.Button(row,text="Permanently delete confirmed",command=self.do_purge).pack(side="left")
+        self.label(self.body,"Restoring an infected file can reintroduce the threat. Review carefully.",10,AMBER,BG,wraplength=730,justify="left").pack(anchor="w",pady=10)
+    def do_restore(self):
+        if self.monitor_running:messagebox.showwarning("Restore","Stop monitoring before restoring a file.");return
+        rows=self.qtable.selection()
+        if not rows:return
+        if messagebox.askyesno("Restore file","This may restore malware to its original path. Restore only if you know it is safe. Continue?"):self.background_action("Restore",lambda:core.restore(rows[0]))
+    def do_purge(self):
+        if self.monitor_running:messagebox.showwarning("Purge","Stop monitoring before deleting from quarantine.");return
+        rows=self.qtable.selection()
+        if not rows:return
+        qid=rows[0];item=next((x for x in core.quarantine_items() if x.get('id')==qid),None)
+        if not item or item.get('confirmed') is not True or item.get('status')!='quarantined' or item.get('harmless_test'):
+            messagebox.showwarning("Purge","Only eligible confirmed real engine detections can be permanently deleted. Review-only or test files cannot be purged.");return
+        if messagebox.askyesno("Permanent deletion",f"Permanently delete the verified quarantined payload?\n{core.safe_display(item.get('original',''))}\n\nThis cannot be restored. Audit metadata is retained. Physical SSD erasure cannot be guaranteed."):
+            self.background_action("Purge confirmed payload",lambda:core.purge(qid))
+    def page_privacy(self):
+        c=self.card("Local privacy audit","Guard's optional Linux permission checks report potentially sensitive filenames that allow access by other users, and world-writable executable files. No credentials, file text or private data are sent anywhere.")
+        self.label(c,"WINDOWS",9,RED,PANEL,True).pack(anchor="w",pady=(18,4))
+        self.label(c,"POSIX permission bits do not represent Windows ACLs. This release does not pretend to audit Windows permissions.",10,MUTED,PANEL,wraplength=710,justify="left").pack(anchor="w")
+        self.label(c,"CONTROL",9,RED,PANEL,True).pack(anchor="w",pady=(18,5));ttk.Checkbutton(c,text="Include permission checks in scans",variable=self.privacy).pack(anchor="w")
+        ttk.Button(c,text="Choose a custom scan",command=lambda:self.show("Scan")).pack(anchor="w",pady=(14,0))
+        self.card("No cloud scanning","File contents remain on this device. The optional official signature updater contacts the ClamAV update infrastructure only when you activate it.")
+    def page_history(self):
+        self.label(self.body,"Summary counts only. No paths, usernames, file contents or hashes are stored in scan history.",10,MUTED,BG,wraplength=740).pack(anchor="w",pady=(0,12))
+        t=ttk.Treeview(self.body,columns=("time","engine","files","detected","incomplete"),show="headings")
+        for key,title,w in (("time","Completed",170),("engine","Engine",240),("files","Files",80),("detected","Detections",90),("incomplete","Incomplete/errors",130)):
+            t.heading(key,text=title);t.column(key,width=w)
+        for r in reversed(core.read_history()):
+            try:c=r["counts"];t.insert("","end",values=(r["finished"][:19].replace("T"," ")+(" UTC"),r["engine"],c["files"],c["detected"],c["errors"]+c["incomplete"]))
+            except (TypeError,KeyError):continue
+        t.pack(fill="both",expand=True)
+    def page_updates(self):
+        app=self.card("Application updates")
+        self.label(app,"INSTALLED VERSION",8,MUTED,PANEL,True).pack(anchor="w",pady=(12,3))
+        self.label(app,__version__,23,TEXT,PANEL,True).pack(anchor="w")
+        tk.Label(app,textvariable=self.update_status,bg=PANEL,fg=MUTED,font=(FONT[0],10),anchor="w",wraplength=730,justify="left").pack(fill="x",pady=(3,8))
+        a=self.frame(app);a.pack(fill="x");ttk.Button(a,text="Check for updates",style="Accent.TButton",command=self.check_app_update).pack(side="left",padx=(0,8))
+        ttk.Button(a,text="Download verified update",command=self.download_update,state="normal" if self.release and self.release.get('available') and not self.update_running else "disabled").pack(side="left",padx=(0,8))
+        if self.update_running:ttk.Button(a,text="Stop current task",command=self.cancel.set).pack(side="left")
+        tk.Label(app,textvariable=self.update_progress,bg=PANEL,fg=GREEN,font=(FONT[0],9),anchor="w").pack(fill="x")
+        if self.update_running and self.update_kind=="download":self.upbar=ttk.Progressbar(app,mode="determinate",maximum=100);self.upbar.pack(fill="x",pady=(6,0))
+        c=self.card("Malware definitions")
+        tk.Label(c,textvariable=self.engine_text,bg=PANEL,fg=TEXT,font=(FONT[0],10),wraplength=730,justify="left",anchor="w").pack(fill="x",pady=(6,6))
+        a=self.frame(c);a.pack(fill="x");ttk.Button(a,text="Update ClamAV signatures",command=self.begin_update).pack(side="left",padx=(0,8));ttk.Button(a,text="Refresh status",command=self.probe_engine).pack(side="left")
+        if os.name=="nt":
+            tk.Label(c,textvariable=self.defender_text,bg=PANEL,fg=MUTED,font=(FONT[0],9),anchor="w",wraplength=700,justify="left").pack(fill="x",pady=(8,4))
+            ttk.Button(c,text="Update Microsoft Defender definitions",command=self.begin_defender_update).pack(anchor="w")
+        t=self.card("Threat intelligence")
+        try:rows=intel.sources();label=f"{len(rows)} active local sources • {sum(i['count'] for i in rows):,} SHA-256 indicators"
+        except Exception:rows=[];label="Indicator database unavailable"
+        self.label(t,label,11,TEXT,PANEL,True).pack(anchor="w",pady=(7,5))
+        for row in rows[:3]:self.label(t,f"{row['name']}  · {row['count']:,} hashes  · {row['updated'][:10]}",9,MUTED,PANEL,wraplength=700,justify="left").pack(anchor="w")
+        if len(rows)>3:self.label(t,f"+ {len(rows)-3} more source(s)",9,MUTED,PANEL).pack(anchor="w")
+        a=self.frame(t);a.pack(fill="x",pady=(10,0));ttk.Button(a,text="Import a local hash list",command=self.import_intel).pack(side="left",padx=(0,8));ttk.Button(a,text="Refresh MalwareBazaar",command=self.update_bazaar).pack(side="left",padx=(0,8));ttk.Button(a,text="Manage sources",command=self.manage_intel).pack(side="left")
+        self.label(t,"Feed matches are review-only. No on-device file or hash is sent to any feed.",9,MUTED,PANEL,wraplength=730).pack(anchor="w",pady=(7,0))
+    def page_settings(self):
+        c=self.card("Data controls");ttk.Checkbutton(c,text="Save only scan summary history locally",variable=self.history_enabled).pack(anchor="w",pady=8)
+        self.label(c,"No cloud reputation lookup, automatic deletion or background kernel scanning. Guard works with your existing operating system protection.",10,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w")
+        c=self.card("Update and detection sources","ClamAV and Defender use their native update tools. Additional hashes are compared locally; imported feed matches do not authorize quarantine.")
+        ttk.Button(c,text="Open update center",command=lambda:self.show("Updates")).pack(anchor="w",pady=(12,0))
+        c=self.card("About ThreatIntercept Guard",f"Version {__version__}  •  Local-first on-demand endpoint scanner. Application updates verify a pinned publisher signature and the downloaded package's SHA-256 before saving it.")
+    def check_app_update(self):
+        if self.scan_running or self.update_running or self.monitor_running:return
+        self.release=None;self.update_status.set("Checking publisher's signed release channel…");self.update_progress.set("")
+        self.cancel=threading.Event();self.update_kind="check";self.background_action("App update check",lambda:updates.check(self.cancel));self.show("Updates")
+    def download_update(self):
+        if not self.release or not self.release.get('available') or self.scan_running or self.update_running:return
+        a=self.release['artifact'];p=filedialog.askdirectory(parent=self.root,title="Choose a folder for the verified release package")
+        if not p:return
+        if not messagebox.askyesno("Download signed update",f"Download {a['name']} ({format_bytes(a['size'])}) from the official release channel? Guard verifies the signature and package digest. You install it yourself; no existing files will be overwritten."):return
+        self.cancel=threading.Event();self.update_kind="download";self.update_progress.set("Starting verified download…")
+        self.background_action("App update download",lambda:updates.verified_download(a,p,self.cancel,release_config.ALLOWED_HOSTS,lambda n,total:self.queue.put(("download_progress",n,total))))
+        self.show("Updates")
+    def begin_defender_update(self):
+        if self.scan_running or self.update_running or self.monitor_running:return
+        if not messagebox.askyesno("Microsoft Defender update","Run the installed Microsoft Defender security intelligence updater? It uses your existing vendor/update policy. Guard will not disable or change Defender settings."):return
+        self.cancel=threading.Event();self.update_running=True;self.update_kind="definitions";self.state.set("UPDATING DEFENDER")
+        def job():
+            ok,detail=core.defender_update(self.cancel);self.queue.put(("action","Defender definition update",ok,detail))
+        threading.Thread(target=job,daemon=True).start();self.show("Updates")
+    def import_intel(self):
+        if self.scan_running or self.update_running or self.monitor_running:return
+        p=filedialog.askopenfilename(parent=self.root,title="Choose verified SHA-256 text list",filetypes=[("Hash list","*.txt *.sha256"),("All files","*")])
+        if not p:return
+        name=simpledialog.askstring("Source name","Name of this source (same name replaces its previous snapshot):",parent=self.root)
+        if not name:return
+        if not messagebox.askyesno("Import hash indicators","Import only SHA-256 text indicators. Matching files are flagged for review, not confirmed malware. The list will be stored locally. Continue?"):return
+        self.background_action("Import intelligence",lambda:f"Imported {intel.import_file(p,name):,} unique indicators into {name}.")
+    def update_bazaar(self):
+        if self.scan_running or self.update_running or self.monitor_running:return
+        if not messagebox.askyesno("MalwareBazaar metadata","Refresh 100 recent public hash records via the official abuse.ch API. No device file or hash is uploaded. An abuse.ch Auth-Key and acceptance of its terms are required. The key is used once and never stored."):return
+        key=simpledialog.askstring("abuse.ch Auth-Key","Enter your Auth-Key from abuse.ch (not stored):",show="*",parent=self.root)
+        if not key:return
+        self.cancel=threading.Event();self.update_kind="intelligence";self.background_action("MalwareBazaar update",lambda:intel.update_bazaar(key,self.cancel));self.show("Updates")
+    def manage_intel(self):
+        if self.scan_running or self.update_running or self.monitor_running:return
+        try:rows=intel.sources()
+        except Exception as e:messagebox.showerror("Threat intelligence",str(e));return
+        if not rows:messagebox.showinfo("Threat intelligence","No locally imported sources. Use Import or Refresh to add one.");return
+        popup=tk.Toplevel(self.root);popup.title("Manage threat intelligence");popup.geometry("780x400");popup.configure(bg=BG);popup.transient(self.root);popup.grab_set()
+        table=ttk.Treeview(popup,columns=("name","count","updated","provenance"),show="headings",selectmode="browse")
+        for col,title,w in (("name","Source",180),("count","Hashes",80),("updated","Updated (UTC)",105),("provenance","Provenance",340)):table.heading(col,text=title);table.column(col,width=w)
+        for i,row in enumerate(rows):table.insert("","end",iid=str(i),values=(row['name'],row['count'],row['updated'][:10],row['provenance']))
+        table.pack(fill="both",expand=True,padx=14,pady=14)
+        def remove():
+            ids=table.selection()
+            if not ids:return
+            name=rows[int(ids[0])]['name']
+            if messagebox.askyesno("Remove source",f"Remove only local indicator source {name}? Existing files are unchanged.",parent=popup):
+                popup.destroy();self.background_action("Remove intelligence",lambda:(intel.remove_source(name) and f"Removed {name}.") or "Source not present.")
+        ttk.Button(popup,text="Remove selected source",command=remove).pack(anchor="w",padx=14,pady=(0,14))
+    def probe_engine(self):
+        if self.scan_running or self.update_running or self.monitor_running:return
+        self.engine_text.set("Checking local ClamAV…")
+        threading.Thread(target=lambda:self.queue.put(("engine",core.choose_engine())),daemon=True).start()
+    def start(self,mode):
+        if self.scan_running or self.update_running or self.monitor_running:
+            messagebox.showwarning("Busy","Stop monitoring or wait for the current task to finish.");return
+        roots=core.quick_roots() if mode=="quick" else core.full_roots() if mode=="full" else self.selected_roots
+        if not roots:messagebox.showwarning("Scan","Select a file or folder.");self.show("Scan");return
+        if mode=="full" and not messagebox.askyesno("Full scan","Scan accessible local volumes? This may take a long time. Guard will not request elevation or follow symlinks. Virtual system files and other mounted filesystems are skipped."):return
+        self.cancel=threading.Event();self.scan_running=True;self.state.set("SCANNING");self.mode.set(mode);self.counts=core.summary_counter();self.findings={};self.progress_path.set("Starting local inspection…");self.last_summary=None
+        privacy=self.privacy.get();keep=self.history_enabled.get();cancel=self.cancel
+        def job():
+            try:
+                eng=core.choose_engine();self.queue.put(("engine",eng))
+                def emit(item,c):
+                    while not self.closed:
+                        try:self.queue.put(("result",item,c),timeout=.2);break
+                        except queue.Full:
+                            if cancel.is_set():raise core.Cancelled()
+                result=core.scan(roots,eng,cancel,emit,privacy)
+                note=""
+                if keep:
+                    try:core.record_history(result)
+                    except (OSError,ValueError):note="History could not be saved."
+                self.queue.put(("done",result,note))
+            except Exception as e:self.queue.put(("error",f"{type(e).__name__}: {e}"))
+        self.worker=threading.Thread(target=job,daemon=True);self.worker.start();self.show("Scan")
+    def stats_update(self):
+        if self.page=="Scan":self.sync_progress()
+        if self.page=="Results" and self.results_stats.winfo_exists():self.results_stats.configure(text=self.stats_string())
+    def sync_progress(self):
+        if self.page!="Scan":return
+        self.current.configure(text=self.progress_path.get());self.live.configure(text=self.stats_string())
+        self.start_button.configure(state="disabled" if self.scan_running or self.update_running else "normal"); self.stop_button.configure(state="normal" if self.scan_running else "disabled")
+        if self.scan_running:self.bar.configure(value=45);self.bar.start(20)
+        else:self.bar.stop();self.bar.configure(value=0)
+    def background_action(self,action,func):
+        if self.scan_running or self.update_running or self.monitor_running:return
+        self.update_running=True;self.state.set(action.upper())
+        def job():
+            try:self.queue.put(("action",action,True,func()))
+            except Exception as e:self.queue.put(("action",action,False,str(e)))
+        threading.Thread(target=job,daemon=True).start()
+    def begin_update(self):
+        if self.scan_running or self.update_running or self.monitor_running:return
+        if not messagebox.askyesno("Official signature update","Run installed freshclam now? It contacts ClamAV's signature update servers. No local files are uploaded. An active update service may prevent a second updater from running."):return
+        self.update_running=True;self.update_kind="definitions";self.cancel=threading.Event();self.state.set("UPDATING SIGNATURES")
+        def job():
+            ok,detail=core.update_signatures(self.cancel);self.queue.put(("action","Signature update",ok,detail))
+        threading.Thread(target=job,daemon=True).start();self.show("Updates")
+    def drain(self):
+        for _ in range(160):
+            try:q=self.queue.get_nowait()
+            except queue.Empty:break
+            typ=q[0]
+            if typ=="engine":
+                self.engine=q[1];self.engine_available=bool(self.engine.version);self.engine_text.set(self.engine.name+("  ·  "+self.engine.version if self.engine.version else "  ·  Install ClamAV for broad signature scanning"))
+            elif typ=="defender_status":
+                d=q[1]
+                self.defender_text.set(("Windows Defender: "+("enabled" if d.get("enabled") else "not enabled")+" · real-time "+("on" if d.get("realtime") else "off")+" · definitions "+str(d.get("age_days"))+" day(s) old") if d.get("available") else "Windows Defender status unavailable")
+            elif typ=="monitor":
+                kind,data=q[1:]
+                if kind=="running":self.monitor_status.set("Folder protection active · "+data['engine']);self.monitor_detail.set("Checking existing and changed files.")
+                elif kind=="status":
+                    self.monitor_detail.set(f"{data['tracked']:,} tracked · {data['scanned']:,} scanned · {data['pending']:,} queued · {data['alerts']} alerts · {data['errors']} errors · {data['skipped']} skipped"+(f" · {data['warning']}" if data['warning'] else ""))
+                elif kind=="alert":
+                    self.monitor_alerts=(self.monitor_alerts+[data])[-monitor.MAX_ALERTS:];self.monitor_events+=1;self.monitor_notice.set(data['action']+". Open Monitor to review alerts.");self.state.set(f"{self.monitor_events} MONITOR ALERT(S)")
+                    if self.page=="Monitor":self.show("Monitor")
+                    try:self.root.bell()
+                    except tk.TclError:pass
+                elif kind=="notification":self.monitor_notice.set(data['detail'])
+                elif kind=="error":self.monitor_notice.set(data['detail']);self.monitor_status.set("Monitoring error")
+                elif kind=="stopped":
+                    self.monitor_running=False;self.monitor_status.set("Folder monitoring off");self.monitor_detail.set(f"Stopped · {data['scanned']:,} files scanned · {data['alerts']} alerts")
+                    if self.page in ("Monitor","Overview"):self.show(self.page)
+            elif typ=="download_progress":
+                done,total=q[1:];self.update_progress.set(f"{format_bytes(done)} of {format_bytes(total)} · {done*100//total}%")
+                if hasattr(self,"upbar") and self.upbar.winfo_exists():self.upbar.configure(value=done*100/total)
+            elif typ=="result":
+                item,c=q[1:];self.counts=c;self.progress_path.set(core.safe_display(item.path))
+                if item.status in {"detected","review","incomplete","errors","skipped"}:
+                    if len(self.findings)<self.log_limit:
+                        iid=str(len(self.findings));self.findings[iid]=item
+                        if self.page=="Results":self.insert_finding(iid,item)
+                    elif item.confirmed:
+                        # Keep confirmed detections, dropping a lower priority entry.
+                        old=next((k for k,v in self.findings.items() if not v.confirmed),None)
+                        if old is not None:
+                            self.findings[old]=item
+                            if self.page=="Results":
+                                self.result_table.delete(old);self.insert_finding(old,item)
+            elif typ=="done":
+                self.scan_running=False;self.last_summary=q[1];self.counts=q[1]["counts"]
+                self.state.set("CANCELLED" if q[1]["cancelled"] else "SCAN FINISHED");self.progress_path.set(("Scan stopped." if q[1]["cancelled"] else "Scan finished.")+" "+q[2])
+                if self.page in ("Overview","Results","Scan"):self.show(self.page)
+            elif typ=="error":
+                self.scan_running=False;self.update_running=False;self.state.set("ERROR");messagebox.showerror("Guard",q[1]);self.show(self.page)
+            elif typ=="action":
+                self.update_running=False;self.update_kind="";self.state.set("Ready")
+                action,ok,data=q[1:]
+                if action=="App update check":
+                    if ok:
+                        self.release=data;self.update_status.set(f"Version {data['version']} available · Publisher signature verified" if data['available'] else f"Version {data['version']} · Up to date (signature verified)")
+                    else:self.update_status.set(str(data));self.release=None
+                elif action=="App update download":
+                    if ok:self.update_progress.set("Verified download complete");messagebox.showinfo(action,f"Downloaded and verified:\n{data}\n\nClose Guard, extract the package and launch the new version. Existing installation has not been changed.")
+                    else:self.update_progress.set("Download incomplete — no verified package saved");messagebox.showwarning(action,str(data))
+                elif ok:
+                    if action=="Defender custom scan":
+                        messagebox.showinfo(action,data["result"]+"\n"+data["note"]+"\n"+data["output"][-1300:])
+                    else:messagebox.showinfo(action,data if isinstance(data,str) else core.safe_display(data.get("original","")))
+                else:messagebox.showwarning(action,str(data))
+                self.show(self.page)
+                if action=="Signature update":self.probe_engine()
+                if action=="Defender definition update":threading.Thread(target=lambda:self.queue.put(("defender_status",core.defender_status())),daemon=True).start()
+        if self.scan_running:self.stats_update()
+        if not self.closed:self.root.after(100,self.drain)
+    def on_close(self):
+        if self.monitor_running:
+            if messagebox.askyesno("Stop protection","Closing Guard stops its folder monitoring. Stop now?"):self.stop_monitor();messagebox.showinfo("Guard","Monitoring is stopping. Close Guard after it stops.")
+            return
+        if self.scan_running or self.update_running:
+            if not messagebox.askyesno("Stop Guard","Stop the current operation and close Guard?"):return
+            self.cancel.set()
+            # Allow the worker to stop and record a partial summary rather
+            # than forcefully terminate during a file move.
+            messagebox.showinfo("Guard","Stopping. Wait until the current operation finishes, then close Guard.")
+            return
+        self.closed=True;self.root.destroy()
+def launch():
+    root=tk.Tk();GuardApp(root);root.mainloop()
