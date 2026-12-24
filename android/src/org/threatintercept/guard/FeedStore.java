@@ -5,7 +5,7 @@ final class FeedStore {
  static final String[] IDS={"eset","meta-hashes","meta-apps"};
  static byte[] download(String address,int max,AtomicBoolean stop)throws Exception {
   URL u=new URL(address);if(!u.getProtocol().equals("https")||u.getUserInfo()!=null||u.getPort()!=-1)throw new IOException("HTTPS required");
-  HttpsURLConnection c=(HttpsURLConnection)u.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(12000);c.setReadTimeout(12000);c.setRequestProperty("User-Agent","ThreatIntercept-Guard/0.1.4");c.setRequestProperty("Accept","application/json, text/plain, */*");
+  HttpsURLConnection c=(HttpsURLConnection)u.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(12000);c.setReadTimeout(12000);c.setRequestProperty("User-Agent","ThreatIntercept-Guard/0.1.5");c.setRequestProperty("Accept","application/json, text/plain, */*");
   try {if(c.getResponseCode()!=200)throw new IOException("Server returned HTTP "+c.getResponseCode());if(c.getContentLengthLong()>max)throw new IOException("Download too large");
    try(InputStream s=c.getInputStream();ByteArrayOutputStream o=new ByteArrayOutputStream()){byte[] b=new byte[32768];int n;while((n=s.read(b))!=-1){if(stop.get())throw new InterruptedIOException("Cancelled");if(o.size()+n>max)throw new IOException("Download limit");o.write(b,0,n);}return o.toByteArray();}
   }finally{c.disconnect();}
