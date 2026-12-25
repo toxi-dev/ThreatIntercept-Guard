@@ -47,13 +47,35 @@ jobs:
           $py = Join-Path $env:RUNNER_TEMP 'guard-034-build-venv/Scripts/python.exe'
           & $py packaging/windows/ci_build.py
           if ($LASTEXITCODE -ne 0) { throw 'Guard Windows build/qualification failed' }
-      - name: Upload qualified package and checksum (no GitHub Release)
+      - name: Install pinned official Inno Setup compiler
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $download = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          $compilerDir = Join-Path $env:RUNNER_TEMP 'guard-innosetup-6.7.4'
+          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $download
+          $actual = (Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') { throw 'Official Inno Setup download digest mismatch' }
+          $process = Start-Process -FilePath $download -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('"/DIR={0}"' -f $compilerDir)) -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw 'Pinned Inno Setup installation failed' }
+          $iscc = Join-Path $compilerDir 'ISCC.exe'
+          if (-not (Test-Path -LiteralPath $iscc)) { throw 'Official compiler missing' }
+          if ((Get-Item -LiteralPath $iscc).VersionInfo.FileVersion -notmatch '^6\.7\.4(\.|$)') { throw 'Unexpected Inno Setup compiler version' }
+          "GUARD_ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build offline EXE installer and verify native install, launch and uninstall
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $py = Join-Path $env:RUNNER_TEMP 'guard-034-build-venv/Scripts/python.exe'
+          & $py packaging/windows/ci_installer.py
+          if ($LASTEXITCODE -ne 0) { throw 'Guard Windows installer qualification failed' }
+      - name: Upload qualified installer, portable package and checksums (no GitHub Release)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ThreatIntercept-Guard-0.3.4-Windows-x64-qualified
           path: |
             desktop/release-output/ThreatIntercept-Guard-0.3.4-Windows-x64-standalone.zip
             desktop/release-output/ThreatIntercept-Guard-0.3.4-Windows-x64-standalone.zip.sha256
+            desktop/release-output/ThreatIntercept-Guard-0.3.4-Windows-x64-Setup.exe
+            desktop/release-output/ThreatIntercept-Guard-0.3.4-Windows-x64-Setup.exe.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
