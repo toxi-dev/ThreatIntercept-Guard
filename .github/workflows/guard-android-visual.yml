@@ -80,12 +80,18 @@ jobs:
             subprocess.run(['adb','shell','input','swipe','530','1920','530','550','450'],check=True);time.sleep(1)
            raise AssertionError(labels(root))
           scroll_more('Check for update')
-          for i in range(22):
+          # Legacy updater navigates to Scan and hides the result below the fold.
+          for i in range(18):
            root=capture('old-update-result')
-           if 'UPDATE AVAILABLE' in labels(root):break
+           if any(x and x.startswith('Finished') for x in labels(root)):break
            time.sleep(2)
           else:raise AssertionError(labels(root))
-          assert any(x and 'Guard 0.1.9' in x for x in labels(root)),labels(root)
+          assert tap(root,'More'),labels(root)
+          for i in range(6):
+           root=capture('old-update-status')
+           if any(x and 'Guard 0.1.9 available' in x for x in labels(root)):break
+           subprocess.run(['adb','shell','input','swipe','530','1920','530','560','450'],check=True);time.sleep(1)
+          else:raise AssertionError(labels(root))
           print('PASS: exact 0.1.8 app sees signed 0.1.9')
           # Use ordinary Android package installation on disposable emulator, preserving app data.
           subprocess.run(['curl','-fsSL','--retry','2','-o','/tmp/guard-new.apk','https://github.com/toxi-dev/ThreatIntercept-Guard/releases/download/android-v0.1.9/ThreatIntercept-Guard-Android-0.1.9.apk'],check=True)
@@ -99,7 +105,8 @@ jobs:
            if any(x and 'Latest signed release verified' in x for x in labels(root)):break
            time.sleep(2)
           else:raise AssertionError(labels(root))
-          assert any(x and 'Installed version 0.1.9' in x for x in labels(root)),labels(root)
+          assert 'Scan centre' not in labels(root),labels(root)
+          version=subprocess.check_output(['adb','shell','dumpsys','package','org.threatintercept.guard'],text=True);assert 'versionName=0.1.9' in version and 'versionCode=10' in version
           print('PASS: in-place APK upgrade and actual installed-version check does not offer itself')
           PY
           python3 /tmp/ui.py
