@@ -104,14 +104,10 @@ public final class MainActivity extends Activity {
   }
   void reviewHub(){
     if(active){Toast.makeText(this,"Finish the current operation first",Toast.LENGTH_SHORT).show();return;}
-    loadReviews();String[] options={"Local reviewed records / export","Import reviewed packet","View imported claims","Open private review dashboard"};
+    loadReviews();String[] options={"Local reviewed records / export","Import reviewed packet","View imported claims"};
     new AlertDialog.Builder(this).setTitle("Reviewed intelligence").setItems(options,(dialog,i)->{
-      if(i==0)showReviewRecords();else if(i==1)pickReviewPacket();else if(i==2)showImportedClaims();else openReviewDashboard();
+      if(i==0)showReviewRecords();else if(i==1)pickReviewPacket();else if(i==2)showImportedClaims();
     }).setNegativeButton("Close",null).show();
-  }
-  void openReviewDashboard(){
-    try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://threat.toxitechnetwork.org/?view=guard")));}
-    catch(Exception e){Toast.makeText(this,"No browser available",Toast.LENGTH_SHORT).show();}
   }
   void pickReviewPacket(){
     if(active||importingReviews){Toast.makeText(this,"Finish the current operation first",Toast.LENGTH_SHORT).show();return;}
@@ -140,7 +136,7 @@ public final class MainActivity extends Activity {
   }
   void confirmReviewedImport(List<ReviewedPacket.Claim> claims,ReviewedPacket.Merge preview){
     new AlertDialog.Builder(this).setTitle("Import reviewed context?")
-      .setMessage(claims.size()+" validated claim(s) · "+preview.updated+" new or revised · "+preview.duplicates+" duplicate · "+preview.stale+" stale.\n\nThese are unsigned external review claims, even if downloaded from your private dashboard. They are stored separately and may only flag a previously unmatched exact fingerprint for review. Your local decisions take precedence. No imported claim can allow, quarantine, delete or suppress an independent threat. Nothing will be uploaded.")
+      .setMessage(claims.size()+" validated claim(s) · "+preview.updated+" new or revised · "+preview.duplicates+" duplicate · "+preview.stale+" stale.\n\nThese are unsigned review claims from the file you selected. They are stored separately and may only flag a previously unmatched exact fingerprint for review. Your local decisions take precedence. No imported claim can allow, quarantine, delete or suppress an independent threat. Nothing will be uploaded.")
       .setPositiveButton("Import claims",(d,i)->{
         if(active){Toast.makeText(this,"Finish the current operation, then import again",Toast.LENGTH_SHORT).show();return;}
         try{ReviewedPacket.Merge committed=ReviewStore.importPacket(this,claims,true);loadReviews();
@@ -153,7 +149,7 @@ public final class MainActivity extends Activity {
       Map<String,ReviewedIntel.Record> local=ReviewStore.load(this);
       List<ReviewedPacket.Claim> rows=new ArrayList<>(ReviewStore.imports(this).values());
       rows.sort(Comparator.comparing((ReviewedPacket.Claim c)->c.record.reviewedAt).reversed().thenComparing(c->c.record.id));
-      if(rows.isEmpty()){new AlertDialog.Builder(this).setTitle("Imported claims").setMessage("No imported context. Choose a reviewed packet exported from the authenticated dashboard to import it locally.").setPositiveButton("Import reviewed packet",(d,i)->pickReviewPacket()).setNegativeButton("Close",null).show();return;}
+      if(rows.isEmpty()){new AlertDialog.Builder(this).setTitle("Imported claims").setMessage("No imported context. Choose a compatible reviewed-intelligence JSON file to import locally.").setPositiveButton("Import reviewed packet",(d,i)->pickReviewPacket()).setNegativeButton("Close",null).show();return;}
       int limit=Math.min(rows.size(),250);String[] labels=new String[limit];
       for(int i=0;i<limit;i++){ReviewedIntel.Record r=rows.get(i).record;labels[i]=r.verdict.replace('_',' ')+" · "+r.hash.substring(0,12)+"… · rev "+r.revision+(local.containsKey(r.hash)?" · local review wins":"");}
       new AlertDialog.Builder(this).setTitle("Imported claims ("+rows.size()+(rows.size()>limit?", latest "+limit:"")+")").setItems(labels,(d,i)->showImportedClaim(rows.get(i),local.get(rows.get(i).record.hash))).setNegativeButton("Close",null).show();
@@ -216,7 +212,7 @@ public final class MainActivity extends Activity {
   void confirmExportReviews(List<ReviewedIntel.Record> rows){
     if(active)return;
     new AlertDialog.Builder(this).setTitle("Create local reviewed intel export?")
-      .setMessage("Export "+rows.size()+" selected SHA-256 records with verdicts, user-reported confidence, review dates, IDs and revisions. No paths, filenames, samples, passwords or account data. Choose a destination yourself. Guard does not upload the file. An authorized dashboard operator may submit it to ThreatIntercept separately.")
+      .setMessage("Export "+rows.size()+" selected SHA-256 records with verdicts, user-reported confidence, review dates, IDs and revisions. No paths, filenames, samples, passwords or account data. Choose a destination yourself. Guard does not upload the file. The file remains under your control.")
       .setPositiveButton("Choose destination",(d,i)->{try{
         pendingReviewExport=ReviewedIntel.export(rows);
         Intent dest=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"ThreatIntercept-reviewed-intel.json").addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
@@ -315,8 +311,7 @@ public final class MainActivity extends Activity {
       if(i==4){section("More","Updates, activity and permissions.");LinearLayout account=group("Privacy & intelligence");
         entry(account,"Privacy check","Password exposure and email breach search",2,this::openPrivacy);GuardUi.separator(this,account);
         entry(account,"Reviewed intelligence","Review, import and export local context",1,this::reviewHub);GuardUi.separator(this,account);
-        entry(account,"Import reviewed packet","Select a downloaded dashboard JSON",1,this::pickReviewPacket);GuardUi.separator(this,account);
-        entry(account,"Open private review dashboard","Open the authenticated site; no data is sent",5,this::openReviewDashboard);reviewSummary=text(account,"Loading reviewed records…",12,MUTED);reviewSummary.setPadding(dp(13),0,dp(13),dp(11));
+        entry(account,"Import reviewed packet","Choose a compatible local JSON file",1,this::pickReviewPacket);reviewSummary=text(account,"Loading reviewed records…",12,MUTED);reviewSummary.setPadding(dp(13),0,dp(13),dp(11));
         actionCard("Activity history","View your local scan records.","Open activity",()->nav(3));actionCard("File access","Manage Android permission for scanning shared storage.","Manage file access",()->manageAccess());LinearLayout db=card("Threat definitions");defsLabel=text(db,"Loading…",15,WHITE);feedLabel=text(db,"",13,MUTED);text(db,"Manual updates read published ESET hashes and Meta malware/advisory lists over HTTPS. No scan data, file hashes or app inventory is sent.",13,MUTED);button(db,"Update now",()->updateDefinitions());button(db,"Import hash definitions",()->pick(DEFS));button(db,"Remove imported definitions",()->{if(active)return;new AlertDialog.Builder(this).setTitle("Remove imported definitions?").setPositiveButton("Remove",(d,j)->{deleteFile("definitions.txt");useDefinitions(Collections.emptyMap());refreshDefs();}).setNegativeButton("Cancel",null).show();});LinearLayout updates=card("Guard updates");String installedName="Unknown";try{installedName=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}text(updates,"Installed version "+installedName,17,WHITE);updateStatus=text(updates,"Check your release channel for available updates.",13,MUTED);button(updates,"Check for update",()->checkRelease());button(updates,"Install verified update",()->installUpdate());text(body,"Android 8+ • On-demand scans and opt-in accessible device monitoring. No private-app interception or silent app uninstall. Automatic purge is an optional confirmed-signature-only policy. Definitions are evidence, not proof of compromise.",12,MUTED);}
       if(i==5){networkPanel=new NetworkPanel(this,body);}
     }
