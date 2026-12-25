@@ -718,6 +718,7 @@ class GuardApp:
             if self.monitor_events and self.monitor_running:setvar(self.state,f"{self.monitor_events} MONITOR ALERT(S)")
         # Rebuild control availability only upon transitions, preserving alert selection.
         if (was_active!=self.monitor_running or new_session) and self.page in ("Monitor","Overview"):self.show(self.page)
+        if was_active!=self.monitor_running and self.page=="Scan":self.sync_progress()
         if was_active and not self.monitor_running and self.install_request:self.start_windows_download()
     def show_monitor_alert(self):
         ids=self.monitor_table.selection()

@@ -19,6 +19,10 @@ def self_test(report):
             app.show(page);root.update_idletasks();root.update()
         app.show("Link");app.link_input.set("http://identity@safe.example:8080");app.link_check_button.invoke();root.update()
         assert all(x in app.link_result.get() for x in ("Destination: safe.example","before @","Plain HTTP","Non-default port")),app.link_result.get()
+        end=time.monotonic()+10
+        while app.monitor_phase=="unknown" and time.monotonic()<end:
+            root.update();time.sleep(.03)
+        assert not app.monitor_running,app.monitor_status.get()
         app.history_enabled.set(False);app.selected_roots=[fixture];app.start("custom")
         end=time.monotonic()+20
         while app.scan_running and time.monotonic()<end:
