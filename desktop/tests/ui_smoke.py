@@ -38,6 +38,13 @@ def exercise():
                 app.begin_monitor()
                 assert worker.call_args.args[0].scope=="device" and worker.call_args.args[0].roots==()
                 worker.assert_called_once()
+                assert worker.call_args.kwargs["observe_processes"] is False
+            app.monitor_processes.set(True)
+            with patch("guard.gui.messagebox.askyesno",return_value=True),patch.object(background,"start") as worker:
+                app.begin_monitor()
+                assert worker.call_args.kwargs["observe_processes"] is True
+            app.monitor_processes.set(False)
+
             app.monitor_running=False;app.monitor_status.set("Live protection off")
             app.show("Overview");root.update_idletasks();root.update()
             # No real-world scanning or protection changes: verify layout using harmless UI state only.

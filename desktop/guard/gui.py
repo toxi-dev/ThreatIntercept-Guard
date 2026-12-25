@@ -80,7 +80,7 @@ class GuardApp:
         self.progress_path=tk.StringVar(value="No active scan");self.counts=core.summary_counter();self.last_summary=None;self.findings={};self.selected_roots=[];self.log_limit=4000
         self.queue=queue.Queue(maxsize=256);self.cancel=threading.Event();self.worker=None;self.page=None;self.scan_running=False;self.update_running=False;self.closed=False;self.row_map={}
         self.nav={};self.release=None;self.install_request=None;self.staged_installer=None;self.update_status=tk.StringVar(value="Not checked yet");self.update_progress=tk.StringVar(value="");self.last_action=tk.StringVar(value="No recent update");self.engine_available=False;self.defender_available=False;self.defender_busy=False;self.defender_next=0.;self.update_kind=""
-        self.monitor_running=False;self.monitor_session=None;self.monitor_phase="off";self.monitor_next=0.;self.monitor_alert_poll=0.;self.monitor_roots=[];self.monitor_scope=tk.StringVar(value="device");self.monitor_policy=tk.StringVar(value="notify");self.monitor_review=tk.BooleanVar(value=False);self.monitor_native=tk.BooleanVar(value=True);self.monitor_status=tk.StringVar(value="Live protection off");self.monitor_detail=tk.StringVar(value="Whole-device scope selected. Turn on monitoring to begin.");self.monitor_notice=tk.StringVar(value="");self.monitor_alerts=monitor.read_alerts();self.monitor_events=0;self.monitor_health=None;self.monitor_started=0.
+        self.monitor_running=False;self.monitor_session=None;self.monitor_phase="off";self.monitor_next=0.;self.monitor_alert_poll=0.;self.monitor_roots=[];self.monitor_scope=tk.StringVar(value="device");self.monitor_policy=tk.StringVar(value="notify");self.monitor_review=tk.BooleanVar(value=False);self.monitor_native=tk.BooleanVar(value=True);self.monitor_processes=tk.BooleanVar(value=False);self.monitor_process_status=tk.StringVar(value="Background process observation off");self.monitor_status=tk.StringVar(value="Live protection off");self.monitor_detail=tk.StringVar(value="Whole-device scope selected. Turn on monitoring to begin.");self.monitor_notice=tk.StringVar(value="");self.monitor_alerts=monitor.read_alerts();self.monitor_events=0;self.monitor_health=None;self.monitor_started=0.
         self.web_store=web.ListStore(Path.home()/".threatintercept-guard"/"web-domains.txt");self.web_proxy=None;self.web_busy=False;self.web_auto=tk.BooleanVar(value=False);self.web_next=0.;self.web_last_block=0;self.web_bell=0.;self.web_footer=tk.StringVar(value="Web DNS proxy off");self.web_status=tk.StringVar(value="Local DNS proxy off");self.web_ip=tk.StringVar();self.web_name=tk.StringVar()
         self.create_shell()
         self.refresh_background(force=True)
@@ -480,7 +480,7 @@ class GuardApp:
         except Exception:feed="Local indicators unavailable"
         self.overview_feed=tk.StringVar(value=feed)
         module("Threat intelligence",self.overview_feed,"Manage verified definitions and reviewed local hashes.","Updates","Updates","Updates")
-        self.overview_process=tk.StringVar(value="Local process observations")
+        self.overview_process=tk.StringVar(value=self.monitor_process_status.get())
         module("Process activity",self.overview_process,"Inspect executable hashes and measured process changes.","Inspect","Processes","Processes")
         self.overview_breach=tk.StringVar(value="On-demand, private lookup")
         module("Breach check",self.overview_breach,"Find password exposure without transmitting the password.","Check","Breach","Breach")
@@ -537,6 +537,10 @@ class GuardApp:
             ttk.Button(row,text="Add folder",command=self.monitor_choose,state="disabled" if self.monitor_running else "normal").pack(side="right",padx=(5,0));ttk.Button(row,text="Clear",command=self.monitor_clear,state="disabled" if self.monitor_running else "normal").pack(side="right")
         else:
             self.label(c,"Local volumes discovered automatically; no folder picker.",9,MUTED,PANEL).pack(anchor="w",pady=(0,3))
+            ttk.Checkbutton(c,text="Include lightweight background process observations",variable=self.monitor_processes,state="disabled" if self.monitor_running else "normal").pack(anchor="w",pady=(7,4))
+            tk.Label(c,textvariable=self.monitor_process_status,bg=PANEL,fg=MUTED,font=(FONT[0],9),anchor="w",wraplength=730,justify="left").pack(fill="x",pady=(0,4))
+            self.label(c,"Samples accessible process identities at least 30 seconds apart. Checks a bounded number of small executable files locally; no command lines, memory inspection, automatic process termination or removal.",9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w",pady=(0,4))
+
         policy_row=self.frame(c);policy_row.pack(fill="x",pady=(9,4));self.label(policy_row,"RESPONSE TO ELIGIBLE PERSONAL THREATS",9,MUTED,PANEL,True).pack(anchor="w",pady=(0,4))
         for choice,title in (("notify","Notify"),("quarantine","Quarantine"),("purge","Permanently delete")):
             rb=tk.Radiobutton(policy_row,text=title,variable=self.monitor_policy,value=choice,bg=PANEL,fg=TEXT,selectcolor=PANEL2,activebackground=PANEL,activeforeground=TEXT,font=(FONT[0],10),state="disabled" if self.monitor_running else "normal");rb.pack(side="left",padx=(0,6))
@@ -572,10 +576,11 @@ class GuardApp:
     def begin_monitor(self):
         self.refresh_background(force=True)
         if self.scan_running or self.update_running or self.monitor_running:messagebox.showwarning("Monitor","Finish current operation first.");return
-        scope=self.monitor_scope.get()
+        scope=self.monitor_scope.get();observe=scope=="device" and self.monitor_processes.get()
         try:p=monitor.validate_policy(monitor.Policy(tuple(self.monitor_roots) if scope=="folders" else (),self.monitor_policy.get(),self.monitor_review.get(),self.monitor_native.get(),scope=scope))
         except (OSError,ValueError) as e:messagebox.showwarning("Monitor",str(e));return
         detail=("Monitor accessible local volumes automatically, including existing and changed files, in a separate background process until you stop protection or the OS ends the process. The first sweep and revisits take time; inaccessible, network, virtual and linked paths are excluded. This does not block execution or replace OS protection." if scope=="device" else "Monitor selected personal folders in a separate background process until you stop protection or the OS ends it, including existing and changed accessible files.")+" No device file or hash is uploaded by Guard. Automatic isolation/deletion, if explicitly enabled, is limited to eligible owned files in Downloads, Desktop and Documents; other detections notify only."
+        if observe:detail+="\n\nBackground process observation: sample accessible process identities and check a bounded set of small local executable files. Findings notify only; never terminate or automatically isolate a running process."
         if not self.engine_available:detail+= "\n\nSIGNATURE ENGINE NOT READY: this session may be limited to hash and static checks. Use Set up Guard malware engine first for broad signature scanning."
         if p.confirmed=='purge':detail+="\n\nPERMANENT DELETION ENABLED: confirmed actual local-engine detections in eligible files will first be moved to quarantine, verified, then permanently deleted with no recovery. This can destroy a false-positive file. No SSD physical-erasure guarantee. Harmless EICAR tests are excluded."
         elif p.confirmed=='quarantine':detail+="\n\nConfirmed detections in eligible personal files are temporarily isolated."
@@ -584,7 +589,7 @@ class GuardApp:
         if p.confirmed=='purge':
             phrase=simpledialog.askstring("Permanent deletion confirmation","Type DELETE CONFIRMED to authorize irreversible automatic deletion during this monitoring session (including after this window closes):",parent=self.root)
             if phrase!='DELETE CONFIRMED':return
-        try:background.start(p,allow_purge=p.confirmed=="purge")
+        try:background.start(p,allow_purge=p.confirmed=="purge",observe_processes=observe)
         except (OSError,ValueError,background.Busy) as e:
             messagebox.showwarning("Live protection",str(e),parent=self.root);return
         self.refresh_background(force=True);self.show("Monitor")
@@ -612,6 +617,7 @@ class GuardApp:
             if policy.get("confirmed") in ("notify","quarantine","purge"):self.monitor_policy.set(policy["confirmed"])
             if type(policy.get("isolate_review")) is bool:self.monitor_review.set(policy["isolate_review"])
             if type(policy.get("native_notifications")) is bool:self.monitor_native.set(policy["native_notifications"])
+            self.monitor_processes.set(data.get("process_observation_authorized") is True)
             roots=policy.get("roots",[])
             if isinstance(roots,list) and len(roots)<=8 and all(isinstance(p,str) for p in roots):self.monitor_roots=[Path(p) for p in roots]
         phase=self.monitor_phase;engine=data.get("engine","");version=data.get("engine_version","")
@@ -638,6 +644,15 @@ class GuardApp:
         else:
             self.monitor_status.set("Live protection off")
             if session:self.monitor_detail.set("Background worker is stopped. Turn on protection to resume.")
+        ph=data.get("process_health")
+        if self.monitor_running and data.get("process_observation_authorized") is True and phase=="running":
+            if not ph:self.monitor_process_status.set("Process observation starting · awaiting first sample")
+            elif time.time()-ph["sample_time"]>150 or time.time()-ph["sample_time"]<-5:self.monitor_process_status.set("Process observation status stale · coverage unknown")
+            else:self.monitor_process_status.set(f"{ph['observed']} processes observed · {ph['inspected']} local images inspected · {ph['queued']} queued · {ph['alerts']} findings · {ph['errors']} errors"+(" · "+ph["warning"] if ph.get("warning") else ""))
+        elif self.monitor_running and data.get("process_observation_authorized") is True:self.monitor_process_status.set("Process observation not confirmed active")
+        else:self.monitor_process_status.set("Background process observation off")
+        if hasattr(self,"overview_process"):
+            self.overview_process.set(self.monitor_process_status.get())
         notice=data.get("notice","")
         if self.monitor_running and data.get("version") and data["version"]!=__version__:
             notice="An earlier Guard version is still monitoring. Stop it and enable protection with this version."

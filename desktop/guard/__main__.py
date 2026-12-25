@@ -23,7 +23,7 @@ def main(argv=None):
     i=sub.add_parser("intel-refresh-bazaar");i.add_argument("--yes",action="store_true")
     u=sub.add_parser("check-app-update");u.add_argument("--yes",action="store_true");u.add_argument("--download-dir",type=Path)
     for command in ("monitor","monitor-background"):
-        mo=sub.add_parser(command);mo.add_argument("folders",nargs="*",help="Optional personal folders; omit to monitor all accessible local volumes");mo.add_argument("--confirmed-action",choices=("notify","quarantine","purge"),default="notify");mo.add_argument("--isolate-review",action="store_true");mo.add_argument("--no-native-notifications",action="store_true");mo.add_argument("--confirm",action="store_true");mo.add_argument("--confirm-delete",action="store_true")
+        mo=sub.add_parser(command);mo.add_argument("folders",nargs="*",help="Optional personal folders; omit to monitor all accessible local volumes");mo.add_argument("--confirmed-action",choices=("notify","quarantine","purge"),default="notify");mo.add_argument("--isolate-review",action="store_true");mo.add_argument("--no-native-notifications",action="store_true");mo.add_argument("--confirm",action="store_true");mo.add_argument("--confirm-delete",action="store_true");mo.add_argument("--observe-processes",action="store_true",help="Opt in to bounded whole-device process observation")
     sub.add_parser("monitor-status");stop=sub.add_parser("monitor-stop");stop.add_argument("--confirm",action="store_true")
     sub.add_parser("monitor-alerts");pu=sub.add_parser("purge");pu.add_argument("id");pu.add_argument("--confirm",action="store_true")
     a=p.parse_args(argv);cancel=threading.Event()
@@ -70,10 +70,10 @@ def main(argv=None):
             if a.confirmed_action=="purge" and not a.confirm_delete:print("Permanent confirmed deletion is irreversible. Use --confirm-delete only if you explicitly accept it.");return 2
             policy=monitor.Policy(tuple(Path(x) for x in a.folders),a.confirmed_action,a.isolate_review,not a.no_native_notifications,scope="folders" if a.folders else "device")
             if a.action=="monitor-background":
-                background.start(policy,allow_purge=a.confirm_delete)
+                background.start(policy,allow_purge=a.confirm_delete,observe_processes=a.observe_processes)
                 print("Background protection requested. Use monitor-status to check coverage or monitor-stop --confirm to stop.")
                 return 0
-            return background.run_foreground(policy,lambda kind,detail:print(json.dumps({"event":kind,**detail},ensure_ascii=True),flush=True),cancel,allow_purge=a.confirm_delete)
+            return background.run_foreground(policy,lambda kind,detail:print(json.dumps({"event":kind,**detail},ensure_ascii=True),flush=True),cancel,allow_purge=a.confirm_delete,observe_processes=a.observe_processes)
         if a.action=="monitor-status":
             status=background.snapshot();print(json.dumps(status,ensure_ascii=True,indent=2));return 2 if status["phase"] in ("failed","unknown") else 0
         if a.action=="monitor-stop":
