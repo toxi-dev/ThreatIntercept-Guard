@@ -3,6 +3,9 @@ from pathlib import Path
 if len(sys.argv)==3 and sys.argv[1]=='--protection-worker':
     from guard.background import worker_main
     raise SystemExit(worker_main(sys.argv[2]))
+if sys.argv[1:]==["--login-protection"]:
+    from guard.login_startup import login_main
+    raise SystemExit(login_main())
 from guard.gui import launch
 
 def self_test(report):

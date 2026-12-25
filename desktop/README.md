@@ -140,3 +140,27 @@ In Updates, the optional automatic app update check is off until enabled. While 
 Nothing is downloaded or installed automatically. Only an in-memory result from a verified signed manifest may enter the existing user-consented update flow; a version-only notice saved in Guard's private local settings cannot authorize installation. The existing manual signed check remains available. No telemetry, passwords, paths, local device files or hashes are sent by the automatic check. No OS startup behavior, service, task or system security setting is changed.
 
 Guard also displays a local age indicator for the managed ClamAV daily definition file. File age is not proof of vendor signature freshness. Refresh definitions manually using **Set up / refresh Guard engine** with live protection stopped; automatic definition replacement is intentionally not attempted during active inspection.
+
+### Optional sign-in protection (installed desktop application)
+Guard does not register to start when you sign in unless you opt in. The
+registration is separate from the current running background session; stop it
+in Live protection to end the current session, and disable sign-in protection
+to prevent a new session at your next login. It always starts an accessible
+local-volume **notification-only** file monitor, with no automatic quarantine,
+permanent deletion, or process observation. It runs under your normal account;
+administrator/root registration and portable copies are refused. Registration
+does not guarantee execution (desktop or Windows startup settings can disable
+it). Reopen Guard and check current Live protection coverage.
+
+Windows uses one per-user Run entry for the exact default-installed GUI
+executable; upgrades retain that path. Uninstall removes only the original
+matching entry and will not delete manually edited entries. Linux uses an
+XDG autostart entry for the installed version, updated by the normal Linux
+installer when you upgrade. Before manually removing a Linux installation,
+run its CLI command below to remove its registration. An intentionally edited
+entry remains untouched; manage that entry through the OS startup settings.
+
+CLI from an installed application: 'login-status', 'login-enable --confirm',
+'login-disable --confirm'. The Linux launcher and Windows GUI recognize a
+fixed login invocation; running it without the matching active registration
+does not start protection.

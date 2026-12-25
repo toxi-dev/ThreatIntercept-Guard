@@ -66,6 +66,19 @@ begin
     SuppressibleMsgBox('ThreatIntercept Guard background protection is running. Reopen Guard and stop it before uninstalling.', mbError, MB_OK, IDOK);
 end;
 
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Value: String;
+begin
+  if CurUninstallStep = usUninstall then begin
+    { Only remove Guard's exact default-installed Run entry, never a changed
+      command and never another user's or a system-wide registration. }
+    if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ThreatInterceptGuard', Value) then
+      if Value = '"' + ExpandConstant('{app}\ThreatInterceptGuard.exe') + '" --login-protection' then
+        RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ThreatInterceptGuard');
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';

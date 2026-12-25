@@ -6,7 +6,7 @@ python3 -c 'import tkinter,sys; assert sys.version_info >= (3,10)' || { echo 'In
 python3 - <<'PY'
 from pathlib import Path
 import shutil, os
-from guard import background
+from guard import background, login_startup, __version__
 try:
  with background.maintenance():
   source=Path.cwd()
@@ -16,6 +16,8 @@ try:
   else:
    dest.parent.mkdir(parents=True,exist_ok=True)
    shutil.copytree(source,dest,ignore=shutil.ignore_patterns('*.pyc','__pycache__','*.zip','*.tar.gz'))
+  try:login_startup.migrate_linux_install(__version__)
+  except (OSError,ValueError) as e:print('Sign-in registration unchanged:',e)
   appdir=Path.home()/'.local/share/applications';appdir.mkdir(parents=True,exist_ok=True)
   desktop=appdir/'org.threatintercept.guard.desktop'
   def quoted(p):

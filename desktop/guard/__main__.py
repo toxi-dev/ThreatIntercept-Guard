@@ -5,6 +5,9 @@ from . import core, intel, monitor, background, updates, release_config, __versi
 def main(argv=None):
     raw=sys.argv[1:] if argv is None else argv
     if len(raw)==2 and raw[0]=="--protection-worker":return background.worker_main(raw[1])
+    if raw==["--login-protection"]:
+        from .login_startup import login_main
+        return login_main()
     p=argparse.ArgumentParser(prog="threatintercept-guard",description="Local-first on-demand file inspection. No automatic deletion or uploads.")
     p.add_argument("--version",action="version",version=__version__)
     sub=p.add_subparsers(dest="action")
@@ -25,6 +28,7 @@ def main(argv=None):
     for command in ("monitor","monitor-background"):
         mo=sub.add_parser(command);mo.add_argument("folders",nargs="*",help="Optional personal folders; omit to monitor all accessible local volumes");mo.add_argument("--confirmed-action",choices=("notify","quarantine","purge"),default="notify");mo.add_argument("--isolate-review",action="store_true");mo.add_argument("--no-native-notifications",action="store_true");mo.add_argument("--confirm",action="store_true");mo.add_argument("--confirm-delete",action="store_true");mo.add_argument("--observe-processes",action="store_true",help="Opt in to bounded whole-device process observation")
     sub.add_parser("monitor-status");stop=sub.add_parser("monitor-stop");stop.add_argument("--confirm",action="store_true")
+    sub.add_parser("login-status");l=sub.add_parser("login-enable");l.add_argument("--confirm",action="store_true");l=sub.add_parser("login-disable");l.add_argument("--confirm",action="store_true")
     sub.add_parser("monitor-alerts");pu=sub.add_parser("purge");pu.add_argument("id");pu.add_argument("--confirm",action="store_true")
     a=p.parse_args(argv);cancel=threading.Event()
     try:
@@ -79,6 +83,11 @@ def main(argv=None):
         if a.action=="monitor-stop":
             if not a.confirm:print("Use --confirm to stop background protection.");return 2
             print("Stop requested; check monitor-status until protection is off." if background.request_stop() else "Protection is off.");return 0
+        if a.action in ("login-status","login-enable","login-disable"):
+            from . import login_startup
+            if a.action=="login-status":print(json.dumps(login_startup.status(),indent=2));return 0
+            if not a.confirm:print("Explicit --confirm required to change your per-user sign-in registration.");return 2
+            print(json.dumps(login_startup.set_enabled(a.action=="login-enable"),indent=2));return 0
         if a.action=="monitor-alerts":print(json.dumps(monitor.read_alerts(),ensure_ascii=True,indent=2));return 0
         if a.action=="purge":
             if not a.confirm:print("Permanent confirmed quarantine deletion cannot be restored; explicit --confirm required.");return 2
