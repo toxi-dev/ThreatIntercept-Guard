@@ -51,18 +51,24 @@ try:
         # The WebDriver content navigate endpoint intentionally refuses extension URLs.
         # Open through Firefox's own browser UI in this disposable automation profile.
         request(prefix+'/moz/context','POST',{'context':'chrome'})
-        try:execute("gBrowser.selectedTab = gBrowser.addTrustedTab(arguments[0]);", [url])
+        try:execute("gBrowser.selectedBrowser.loadURI(Services.io.newURI(arguments[0]), {triggeringPrincipal:Services.scriptSecurityManager.getSystemPrincipal()});", [url])
         finally:request(prefix+'/moz/context','POST',{'context':'content'})
-        wait(lambda:execute("return document.readyState==='complete' && location.href===arguments[0]", [url]))
+        wait(lambda:execute("return document.readyState==='complete' && location.href.startsWith(arguments[0])", [url]))
     def screenshot(name):
         data=request(prefix+'/screenshot');(home/name).write_bytes(base64.b64decode(data))
-    base=f'moz-extension://{fixed_uuid}'
+    request(prefix+'/moz/context','POST',{'context':'chrome'})
+    try:
+        # Use the actual installed add-on UUID, not a guessed profile setting.
+        uuid=execute("return JSON.parse(Services.prefs.getStringPref('extensions.webextensions.uuids','{}'))[arguments[0]]", [addon_id])
+        assert uuid,uuid
+    finally:request(prefix+'/moz/context','POST',{'context':'content'})
+    base=f'moz-extension://{uuid}'
     go(base+'/popup.html');wait(lambda:execute("return document.querySelector('#state')?.textContent==='Protection off'"))
     # Test data exists exclusively in the temporary browser; do not visit listed domains.
     rules=[{'id':1,'priority':1,'action':{'type':'redirect','redirect':{'extensionPath':'/blocked.html'}},'condition':{'requestDomains':['fixture-threat.example.org'],'resourceTypes':['main_frame']}},{'id':2,'priority':1,'action':{'type':'block'},'condition':{'requestDomains':['fixture-threat.example.org'],'excludedResourceTypes':['main_frame']}}]
-    result=async_js("const done=arguments[arguments.length-1];browser.declarativeNetRequest.updateDynamicRules({addRules:arguments[0]}).then(()=>done('ok')).catch(e=>done(String(e)));", [rules])
+    result=async_js("const done=arguments[arguments.length-1];(window.browser || window.wrappedJSObject.browser).declarativeNetRequest.updateDynamicRules({addRules:arguments[0]}).then(()=>done('ok')).catch(e=>done(String(e)));", [rules])
     assert result=='ok',result
-    got=async_js("const done=arguments[arguments.length-1];browser.declarativeNetRequest.getDynamicRules().then(done).catch(e=>done(String(e)));")
+    got=async_js("const done=arguments[arguments.length-1];(window.browser || window.wrappedJSObject.browser).declarativeNetRequest.getDynamicRules().then(done).catch(e=>done(String(e)));")
     assert len(got)==2,got
     for host in ['fixture-threat.example.org','child.fixture-threat.example.org']:
         go(f'http://{host}:{server.server_port}/')
@@ -72,7 +78,7 @@ try:
     go(f'http://unrelated.example.org:{server.server_port}/')
     assert request(prefix+'/title')=='Safe local fixture'
     go(base+'/popup.html')
-    result=async_js("const done=arguments[arguments.length-1];browser.declarativeNetRequest.updateDynamicRules({removeRuleIds:[1,2]}).then(()=>done('ok')).catch(e=>done(String(e)));")
+    result=async_js("const done=arguments[arguments.length-1];(window.browser || window.wrappedJSObject.browser).declarativeNetRequest.updateDynamicRules({removeRuleIds:[1,2]}).then(()=>done('ok')).catch(e=>done(String(e)));")
     assert result=='ok'
     go(f'http://fixture-threat.example.org:{server.server_port}/');assert request(prefix+'/title')=='Safe local fixture'
     print('Native Firefox signed add-on DNR redirect, child-domain blocking, unrelated fixture, rule removal: PASS',flush=True)
