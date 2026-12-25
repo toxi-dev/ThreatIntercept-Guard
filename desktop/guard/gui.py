@@ -58,10 +58,10 @@ class GuardApp:
         names=self.frame(brand,SIDEBAR);names.pack(side="left",fill="x",expand=True)
         self.label(names,"THREATINTERCEPT",8,RED,SIDEBAR,True).pack(anchor="w")
         self.label(names,"Guard",19,TEXT,SIDEBAR,True).pack(anchor="w")
-        for heading,items in (("PROTECTION",("Overview","Monitor","Web","Scan","Results","Quarantine")),("INTELLIGENCE",("Updates","Privacy","History","Settings"))):
+        for heading,items in (("PROTECTION",("Overview","Monitor","Web","Link","Scan","Results","Quarantine")),("INTELLIGENCE",("Updates","Privacy","History","Settings"))):
             self.label(self.sidebar,heading,8,MUTED,SIDEBAR,True).pack(anchor="w",padx=22,pady=(18,7))
             for title in items:
-                b=tk.Button(self.sidebar,text={"Overview":"Overview","Web":"Web protection","Monitor":"Live protection","Scan":"Device scan","Results":"Threat findings","Quarantine":"Quarantine","Updates":"Updates","Privacy":"Privacy","History":"Activity","Settings":"Settings"}[title],bg=SIDEBAR,fg=MUTED,activebackground=PANEL2,activeforeground=TEXT,relief="flat",bd=0,anchor="w",padx=20,pady=9,font=(FONT[0],11),command=lambda t=title:self.show(t),cursor="hand2")
+                b=tk.Button(self.sidebar,text={"Overview":"Overview","Web":"Web protection","Link":"Link checker","Monitor":"Live protection","Scan":"Device scan","Results":"Threat findings","Quarantine":"Quarantine","Updates":"Updates","Privacy":"Privacy","History":"Activity","Settings":"Settings"}[title],bg=SIDEBAR,fg=MUTED,activebackground=PANEL2,activeforeground=TEXT,relief="flat",bd=0,anchor="w",padx=20,pady=9,font=(FONT[0],11),command=lambda t=title:self.show(t),cursor="hand2")
                 b.pack(fill="x",padx=10,pady=1);self.nav[title]=b
         foot=self.frame(self.sidebar,SIDEBAR);foot.pack(side="bottom",fill="x",padx=22,pady=25)
         self.label(foot,"LOCAL-FIRST",8,GREEN,SIDEBAR,True).pack(anchor="w")
@@ -76,7 +76,7 @@ class GuardApp:
         tk.Label(self.footer,textvariable=self.engine_text,bg=SIDEBAR,fg=MUTED,font=(FONT[0],9),anchor="w",padx=16,pady=8).pack(side="left",fill="x",expand=True)
         tk.Label(self.footer,textvariable=self.web_footer,bg=SIDEBAR,fg=MUTED,font=(FONT[0],9),anchor="e",padx=16,pady=8).pack(side="right")
     def show(self,page):
-        self.page=page;self.header.configure(text={"Overview":"Security centre","Web":"Web protection","Monitor":"Live protection","Scan":"Scan centre","Results":"Threat findings","History":"Activity"}.get(page,page))
+        self.page=page;self.header.configure(text={"Overview":"Security centre","Web":"Web protection","Link":"Link checker","Monitor":"Live protection","Scan":"Scan centre","Results":"Threat findings","History":"Activity"}.get(page,page))
         for k,b in self.nav.items():b.configure(bg=PANEL2 if k==page else SIDEBAR,fg=TEXT if k==page else MUTED,font=(FONT[0],11,"bold" if k==page else "normal"))
         for child in self.body.winfo_children():child.destroy()
         getattr(self,"page_"+page.lower())()
@@ -86,6 +86,21 @@ class GuardApp:
         self.label(inner,title,14,TEXT,PANEL,True).pack(anchor="w")
         if subtitle:self.label(inner,subtitle,10,MUTED,PANEL,False,wraplength=730,justify="left").pack(anchor="w",pady=(8,0))
         return inner
+    def page_link(self):
+        c=self.card("Inspect a suspicious link","Paste a website address. Guard checks the real destination against your local warning list and identifies caution signals without opening the website.")
+        value=tk.StringVar()
+        entry=ttk.Entry(c,textvariable=value,width=72);entry.pack(fill="x",pady=(14,8))
+        result=tk.StringVar(value="Enter an HTTP(S) link or hostname.")
+        def inspect():
+            try:result.set(web.inspect_link(value.get(),self.web_store))
+            except ValueError as e:result.set(str(e))
+        ttk.Button(c,text="Check link without visiting",style="Accent.TButton",command=inspect).pack(anchor="w",pady=(0,12))
+        entry.bind("<Return>",lambda _e:inspect())
+        self.label(c,textvariable=result,wraplength=730,justify="left").pack(anchor="w",fill="x",pady=8)
+        self.label(c,"A warning is not proof of malicious activity. A no-match result is not proof of safety.",9,MUTED,wraplength=730,justify="left").pack(anchor="w",pady=(8,0))
+        c=self.card("Threat intelligence","Refresh the existing CERT Polska list on the Web protection page. The checker works offline with its last validated list.")
+        ttk.Button(c,text="Open web protection",command=lambda:self.show("Web")).pack(anchor="w",pady=8)
+        entry.focus_set()
     def page_web(self):
         c=self.card("Browser Guard","Live website and resource blocking in supported browsers, using a local malicious-domain list. Enable protection in the extension itself.")
         ttk.Button(c,text="Get Firefox / Chrome Browser Guard",command=lambda:webbrowser.open(web.RELEASE)).pack(anchor="w",pady=8)

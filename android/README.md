@@ -63,3 +63,6 @@ Share a single text URL to Check link with Guard: local analysis only, nothing o
 ## 0.1.11 foreground protection coverage
 
 The protection dashboard distinguishes initial/pending inspection, exclusions, stale progress and active accessible-storage monitoring. Package install/update events are deduplicated and bounded rather than starting an unbounded inspection queue. Permission revocation is checked even when an on-demand scan temporarily pauses monitoring; no additional permissions are requested. Existing quarantine, consent and local-only inspection behavior is retained.
+
+## 0.1.12 local link inspection
+The link checker now displays the actual destination and local warning-list status, and flags user information, HTTP, internationalized hostnames, IP addresses and unusual ports for review. Malformed or ambiguous links do not receive a safety verdict. Links are neither opened nor uploaded. These signals do not prove malicious activity or safety.

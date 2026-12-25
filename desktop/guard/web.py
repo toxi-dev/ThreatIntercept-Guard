@@ -1,5 +1,5 @@
 """Opt-in loopback DNS filtering; TLS to the user's existing authenticated resolver."""
-import ipaddress, re, socket, socketserver, ssl, struct, threading, time, urllib.request, os, tempfile
+import ipaddress, urllib.parse, unicodedata, re, socket, socketserver, ssl, struct, threading, time, urllib.request, os, tempfile
 from pathlib import Path
 FEED="https://hole.cert.pl/domains/v2/domains.txt"
 RELEASE="https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/browser-v0.1.0"
@@ -61,7 +61,45 @@ class ListStore:
         return len(domains)
     def matches(self,host):
         return host==TEST or (any(".".join(host.split(".")[i:]) in self.domains for i in range(len(host.split(".")))))
-    def ready(self):return bool(self.domains) and time.time()-self.loaded<=MAX_AGE
+    def ready(self):return bool(self.domains) and 0<=time.time()-self.loaded<=MAX_AGE
+def inspect_link(value,store):
+    """Pure local inspection. Do not fetch, resolve, open, or retain the URL."""
+    value=value.strip(" ")
+    if not value or len(value)>4096 or any(c.isspace() or unicodedata.category(c) in {"Cc","Cf","Cs"} or c=="\\" for c in value):
+        raise ValueError("Invalid or ambiguous URL; no safety verdict.")
+    explicit=bool(re.match(r"(?i)^https?://",value))
+    if not explicit:
+        if "://" in value or value.startswith(("/", "@")):raise ValueError("Only HTTP(S) links or hostnames are supported.")
+        value="https://"+value
+    try:
+        u=urllib.parse.urlsplit(value)
+        if u.scheme not in ("http","https") or not u.hostname or u.netloc.count("@")>1 or "%" in u.netloc.rsplit("@",1)[-1]:raise ValueError()
+        if u.port is not None and not 1<=u.port<=65535:raise ValueError()
+        endpoint=u.netloc.rsplit("@",1)[-1]
+        if endpoint.endswith(":") or (u.port is not None and not re.search(r":[0-9]{1,5}$",endpoint)):raise ValueError()
+        raw=u.hostname
+        h=ascii_host(raw)
+        if not raw.isascii() and h.encode("ascii").decode("idna").lower()!=unicodedata.normalize("NFC",raw.rstrip(".")).lower():raise ValueError()
+        ip=None
+        try:ip=ipaddress.ip_address(h)
+        except ValueError:
+            if len(h)>253 or "." not in h or not all(LABEL.fullmatch(p) for p in h.split(".")) or not h.split(".")[-1][0].isalpha():raise ValueError()
+            if re.fullmatch(r"[0-9.]+",h) or re.fullmatch(r"(?i)(?:0x[0-9a-f]+|[0-9]+)(?:\.(?:0x[0-9a-f]+|[0-9]+))*",h):raise ValueError()
+    except (ValueError,UnicodeError,IndexError):
+        raise ValueError("Invalid or ambiguous destination; no safety verdict.") from None
+    if h==TEST:return "Test domain detected. This harmless reserved hostname validates the local checker."
+    notes=[]
+    if u.username is not None:notes.append("Link contains user information before @; the actual destination is shown above.")
+    if explicit and u.scheme=="http":notes.append("Plain HTTP is not encrypted.")
+    if ip is not None:notes.append("Direct IP address; a domain warning list cannot establish its reputation.")
+    if any(p.startswith("xn--") for p in h.split(".")):notes.append("Internationalized domain (punycode); verify the spelling independently.")
+    if u.port not in (None,80 if u.scheme=="http" else 443):notes.append("Non-default port; verify that this is expected.")
+    if store.matches(h):verdict="WARNING: listed malicious domain or subdomain. Do not visit."
+    elif ip is not None:verdict="Review: IP address is outside the domain list's coverage."
+    elif not store.domains:verdict="No usable threat list. Refresh before relying on domain matching."
+    elif not store.ready():verdict="No match in last validated list; list is stale. Refresh recommended."
+    else:verdict="Not listed. This does not establish safety."
+    return "\n".join(["Destination: "+h,verdict]+notes+["Checked locally; link not opened or uploaded."])
 def question(packet):
     if len(packet)<17 or len(packet)>65535:raise ValueError("Malformed query")
     ident,flags,qd,an,ns,ar=struct.unpack("!6H",packet[:12])

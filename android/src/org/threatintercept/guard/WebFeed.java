@@ -9,14 +9,10 @@ final class WebFeed {
  static final class Snapshot {
   final Set<String> domains;final long loaded;
   Snapshot(Set<String> d,long t){domains=d;loaded=t;}
-  boolean ready(){return !domains.isEmpty()&&System.currentTimeMillis()-loaded<=WebDomains.AGE;}
+  boolean ready(){return !domains.isEmpty()&&System.currentTimeMillis()>=loaded&&System.currentTimeMillis()-loaded<=WebDomains.AGE;}
   String summary(){return domains.size()+" listed domains • "+(ready()?"current list":"no current list; refresh required");}
   String inspect(String value)throws Exception{
-   String h=WebDomains.host(value);
-   if(h.equals(WebDomains.TEST))return "Test domain detected. This harmless reserved hostname validates the local checker.";
-   if(domains.isEmpty())return "No usable threat list. Refresh before checking.";
-   String match=WebDomains.matches(h,domains);
-   return (match==null?"Not listed: "+h+". This does not establish safety.":"WARNING: listed malicious domain or subdomain. Do not visit: "+h)+(ready()?"":" (Last validated list is stale; refresh recommended.)");
+   return WebDomains.inspect(value,domains,ready());
   }
  }
  static AtomicFile cache(Context c){return new AtomicFile(new File(c.getFilesDir(),"web-domains.txt"));}

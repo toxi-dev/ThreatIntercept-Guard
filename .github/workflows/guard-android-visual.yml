@@ -37,9 +37,9 @@ jobs:
         run: |
           set -eu
           mkdir -p screens
-          gh release download android-v0.1.11 --repo toxi-dev/ThreatIntercept-Guard --pattern ThreatIntercept-Guard-Android-0.1.11.apk --output "$RUNNER_TEMP/guard.apk"
+          gh release download android-v0.1.12 --repo toxi-dev/ThreatIntercept-Guard --pattern ThreatIntercept-Guard-Android-0.1.12.apk --output "$RUNNER_TEMP/guard.apk"
           unset GH_TOKEN
-          echo "a5a0e19533599448c6a3a716088be6bec6c9c02ee6aeca185fb6457b64ed1b0e  $RUNNER_TEMP/guard.apk" | sha256sum -c
+          echo "6d4509528d75909724717014aace96df3e5f0e10c0f9a7320ca4d4916c9648c4  $RUNNER_TEMP/guard.apk" | sha256sum -c
           echo no | avdmanager create avd --force --name guard-qa --package 'system-images;android-35;google_apis;x86_64' --device pixel_6
           emulator -avd guard-qa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 2048 > screens/emulator.log 2>&1 &
           timeout 300 adb wait-for-device
@@ -53,11 +53,11 @@ jobs:
           adb shell settings put global animator_duration_scale 0
           sleep 20
           adb shell am force-stop com.google.android.apps.nexuslauncher || true
-          curl -fsSL --retry 2 -o "$RUNNER_TEMP/guard-prev.apk" https://github.com/toxi-dev/ThreatIntercept-Guard/releases/download/android-v0.1.10/ThreatIntercept-Guard-Android-0.1.10.apk
-          echo "36dfa4521ca9ff4a2d8499c3d7e7b7552ccd39f0f39a6870a14c86c3ea675beb  $RUNNER_TEMP/guard-prev.apk" | sha256sum -c
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/guard-prev.apk" https://github.com/toxi-dev/ThreatIntercept-Guard/releases/download/android-v0.1.11/ThreatIntercept-Guard-Android-0.1.11.apk
+          echo "a5a0e19533599448c6a3a716088be6bec6c9c02ee6aeca185fb6457b64ed1b0e  $RUNNER_TEMP/guard-prev.apk" | sha256sum -c
           adb install "$RUNNER_TEMP/guard-prev.apk"
           adb install -r "$RUNNER_TEMP/guard.apk"
-          adb shell dumpsys package org.threatintercept.guard | grep 'versionCode=12 '
+          adb shell dumpsys package org.threatintercept.guard | grep 'versionCode=13 '
           adb shell am start -W -n org.threatintercept.guard/.MainActivity
           sleep 5
           cat > /tmp/ui.py <<'PY'
@@ -135,6 +135,10 @@ jobs:
           subprocess.run(['adb','shell','am','start','-W','-a','android.intent.action.SEND','-t','text/plain','--es','android.intent.extra.TEXT','https://guard-test.invalid','-n','org.threatintercept.guard/.LinkCheckActivity'],check=True);time.sleep(3)
           root=capture('shared-link');assert any(x and 'Test domain detected' in x for x in labels(root)),labels(root)
           assert any(x and 'not opened or uploaded' in x for x in labels(root)),labels(root)
+          subprocess.run(['adb','shell','am','force-stop','org.threatintercept.guard'],check=True)
+          subprocess.run(['adb','shell','am','start','-W','-a','android.intent.action.SEND','-t','text/plain','--es','android.intent.extra.TEXT','http://identity@safe.example:8080','-n','org.threatintercept.guard/.LinkCheckActivity'],check=True);time.sleep(3)
+          root=capture('shared-reasons');combined=' '.join(labels(root))
+          assert all(x in combined for x in ('Destination: safe.example','before @','Plain HTTP','Non-default port','not opened or uploaded')),combined
           print('PASS: native launch, scanner navigation, network checker and explicit shared link entrypoint')
           PY
           python3 /tmp/ui.py
@@ -142,6 +146,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: Guard-Android-0.1.11-native-screens
+          name: Guard-Android-0.1.12-native-screens
           path: screens/
           if-no-files-found: warn

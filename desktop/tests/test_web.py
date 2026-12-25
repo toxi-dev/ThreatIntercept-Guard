@@ -20,6 +20,23 @@ class TestWeb(unittest.TestCase):
             self.assertTrue(s.matches("a.blocked.sample.net"));self.assertFalse(s.matches("notblocked.sample.net"));self.assertFalse(s.matches("blocked.sample.net.example.org"))
             s.loaded-=web.MAX_AGE+1
             self.assertFalse(s.ready());self.assertTrue(s.matches("blocked.sample.net"));self.assertTrue(s.matches(web.TEST))
+    def test_offline_link_inspection(self):
+        with tempfile.TemporaryDirectory() as h:
+            s=web.ListStore(Path(h)/"list");s.domains=frozenset({"blocked.sample.net"});s.loaded=time.time()
+            with patch("socket.create_connection",side_effect=AssertionError("network forbidden")),patch("socket.getaddrinfo",side_effect=AssertionError("DNS forbidden")):
+                out=web.inspect_link("http://user:secret@sub.blocked.sample.net:8080/path?token=private",s)
+                for phrase in ("Destination: sub.blocked.sample.net","WARNING:","before @","Plain HTTP","Non-default port"):self.assertIn(phrase,out)
+                for secret in ("secret","token","private"):self.assertNotIn(secret,out)
+                self.assertIn("Not listed",web.inspect_link("notblocked.sample.net",s))
+                self.assertIn("punycode",web.inspect_link("https://xn--bcher-kva.example",s))
+                self.assertIn("IP address",web.inspect_link("https://192.0.2.1",s))
+                self.assertIn("IP address",web.inspect_link("https://[2001:db8::1]",s))
+                s.loaded=time.time()+3600
+                self.assertIn("stale",web.inspect_link("safe.sample.net",s))
+                s.domains=frozenset()
+                self.assertIn("before @",web.inspect_link("https://account@safe.sample.net",s))
+                for bad in ("file:///tmp/x","https://blocked.sample.net\\@safe.sample.net","https://blocked.sample.net/%20\n","https://safe.sample.net@x@blocked.sample.net","https://%62locked.sample.net","https://safe.sample.net:0","https://safe.sample.net:65536","https://safe.sample.net:+443","https://0177.0.0.1","https://0x7f.0x0.0x0.0x1","https://faß.example"):
+                    with self.subTest(bad=bad),self.assertRaises(ValueError):web.inspect_link(bad,s)
     def test_bad_upstream_fails_closed(self):
         with tempfile.TemporaryDirectory() as h:
             s=web.ListStore(Path(h)/"list")
