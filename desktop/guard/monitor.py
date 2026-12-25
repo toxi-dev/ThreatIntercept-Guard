@@ -138,7 +138,7 @@ class FolderMonitor:
         # Invalidate cached inspections when local indicators change. An unchanged
         # file can become a review candidate after newly imported intelligence.
         with intel.snapshot() as db:
-            revision=tuple(db.execute("SELECT name,source_sha256 FROM sources ORDER BY name")) if db is not None else ()
+            revision=intel.revision(db)
         if self.feed_revision is not None and revision!=self.feed_revision:
             self.done.clear();self.pending.clear();self.scan_issues=0
         self.feed_revision=revision
@@ -375,7 +375,7 @@ class DeviceMonitor(FolderMonitor):
             # Keep stable metadata cache so a rewalk reaches new work quickly.
             self.cleanup();self._start_sweep(current)
         with intel.snapshot() as db:
-            revision=tuple(db.execute("SELECT name,source_sha256 FROM sources ORDER BY name")) if db is not None else ()
+            revision=intel.revision(db)
             if self.feed_revision is not None and revision!=self.feed_revision:
                 self.cache.clear()
                 self.cleanup();self._start_sweep(current)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import tkinter as tk
+import webbrowser
 from tkinter import ttk, filedialog, messagebox, simpledialog
 from . import core, reviewed_intel as knowledge
 
@@ -135,7 +136,7 @@ def history_dialog(app):
                         EVIDENCE_LABEL[row["evidence"]],row["revision"],row["reviewed_at"]))
         displayed.set(f"{count['local']:,} local reviews · {count['imported']:,} imported claims · Showing {len(records):,} latest records")
         state="normal" if source.get()=="local" else "disabled"
-        revise.configure(state=state);export.configure(state=state)
+        revise.configure(state=state);export.configure(state=state);copy.configure(state=state)
     ttk.Radiobutton(toolbar,text="My reviews",variable=source,value="local",command=refresh).pack(side="left",padx=(0,12))
     ttk.Radiobutton(toolbar,text="Imported claims",variable=source,value="imported",command=refresh).pack(side="left")
     ttk.Label(toolbar,textvariable=displayed).pack(side="right")
@@ -164,6 +165,23 @@ def history_dialog(app):
             messagebox.showinfo("Export contribution","Local contribution packet saved. Nothing was uploaded.",parent=popup)
         except Exception as exc:
             messagebox.showerror("Export contribution",core.safe_display(str(exc)),parent=popup)
+    def copy_selected():
+        ids=table.selection()
+        if source.get()!="local" or not 1<=len(ids)<=knowledge.MAX_PACKET_RECORDS:
+            messagebox.showinfo("Copy contribution","Select 1–25 of your local reviews.",parent=popup);return
+        if not messagebox.askyesno("Copy hash-only contribution",
+            "Copy only the selected SHA-256 digests and structured review information to the system clipboard? "
+            "Clipboard history or synchronization may retain the packet. No files, paths, accounts or process details are included, and Guard will not upload it.",
+            parent=popup):return
+        try:
+            packet=knowledge.make_packet([rows[i]["sha256"] for i in ids],confirmed=True).decode("utf-8")
+            popup.clipboard_clear();popup.clipboard_append(packet)
+            messagebox.showinfo("Contribution ready","Open the private ThreatIntercept review dashboard, sign in, and paste the packet into Guard intelligence. Nothing has been submitted.",parent=popup)
+        except Exception as exc:
+            messagebox.showerror("Copy contribution",core.safe_display(str(exc)),parent=popup)
+    def open_dashboard():
+        if messagebox.askyesno("Private ThreatIntercept dashboard","Open the official private review dashboard in your default browser? No contribution or login data is transmitted by Guard.",parent=popup):
+            webbrowser.open("https://threat.toxitechnetwork.org/?view=guard",new=2)
     def import_selected():
         path=filedialog.askopenfilename(parent=popup,filetypes=[("Contribution JSON","*.json")])
         if not path:return
@@ -182,8 +200,12 @@ def history_dialog(app):
     ttk.Button(controls,text="New hash review",command=add,style="Accent.TButton").pack(side="left",padx=(0,6))
     revise=ttk.Button(controls,text="Revise / revoke",command=revise_selected);revise.pack(side="left",padx=(0,6))
     export=ttk.Button(controls,text="Export selected",command=export_selected);export.pack(side="left",padx=(0,6))
+    copy=ttk.Button(controls,text="Copy selected",command=copy_selected);copy.pack(side="left",padx=(0,6))
     ttk.Button(controls,text="Import packet",command=import_selected).pack(side="left",padx=(0,6))
     ttk.Button(controls,text="Refresh",command=refresh).pack(side="right")
+    dash=ttk.Frame(body);dash.pack(fill="x",pady=(8,0))
+    ttk.Button(dash,text="Open private review dashboard",command=open_dashboard).pack(side="left")
+    ttk.Label(dash,text="Copy an approved packet, then import it after signing in.").pack(side="left",padx=8)
     refresh()
     return popup
 

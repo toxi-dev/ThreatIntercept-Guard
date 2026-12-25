@@ -146,6 +146,7 @@ class GuardApp:
             "Quarantine":[[(2,5),(16,5),(16,16),(2,16),(2,5)],[(1,2),(17,2),(17,5),(1,5),(1,2)],[(7,9),(11,9)]],
             "Web":[[(9,1),(14,3),(17,9),(14,15),(9,17),(4,15),(1,9),(4,3),(9,1)],[(9,1),(6,5),(6,13),(9,17)],[(9,1),(12,5),(12,13),(9,17)],[(2,9),(16,9)]],
             "Link":[[(8,5),(11,2),(15,2),(16,4),(16,7),(12,11)],[(6,7),(2,11),(2,14),(4,16),(7,16),(10,13)],[(6,12),(12,6)]],
+            "Processes":[[(2,9),(5,9),(7,4),(10,14),(12,9),(17,9)]],
             "Breach":[[(6,2),(11,2),(14,5),(14,9),(11,12),(6,12),(3,9),(3,5),(6,2)],[(11,12),(16,17)],[(6,6),(10,6)],[(6,9),(10,9)]],
             "Privacy":[[(2,7),(16,7),(16,16),(2,16),(2,7)],[(5,7),(5,4),(7,2),(11,2),(13,4),(13,7)],[(9,10),(9,13)]],
             "Updates":[[(14,5),(10,2),(5,3),(2,7)],[(14,1),(14,5),(10,5)],[(4,13),(8,16),(13,15),(16,11)],[(4,17),(4,13),(8,13)]],
@@ -193,8 +194,8 @@ class GuardApp:
         self.nav_canvas.bind("<Prior>",lambda _e:self.nav_canvas.yview_scroll(-1,"pages"))
         self.nav_canvas.bind("<Next>",lambda _e:self.nav_canvas.yview_scroll(1,"pages"))
         self.nav_rows={};self.nav_marks={};self.nav_images={}
-        names={"Overview":"Overview","Web":"Web protection","Link":"Link checker","Breach":"Breach check","Monitor":"Live protection","Scan":"Device scan","Results":"Threat findings","Quarantine":"Quarantine","Updates":"Updates","Privacy":"Privacy","History":"Activity","Settings":"Settings"}
-        for heading,items in (("DEVICE",("Overview","Monitor","Scan","Results","Quarantine")),("WEB & PRIVACY",("Web","Link","Breach","Privacy")),("MANAGE",("Updates","History","Settings"))):
+        names={"Overview":"Overview","Web":"Web protection","Link":"Link checker","Breach":"Breach check","Processes":"Process activity","Monitor":"Live protection","Scan":"Device scan","Results":"Threat findings","Quarantine":"Quarantine","Updates":"Updates","Privacy":"Privacy","History":"Activity","Settings":"Settings"}
+        for heading,items in (("DEVICE",("Overview","Monitor","Scan","Processes","Results","Quarantine")),("WEB & PRIVACY",("Web","Link","Breach","Privacy")),("MANAGE",("Updates","History","Settings"))):
             self.label(self.nav_content,heading,8,MUTED,SIDEBAR,True).pack(anchor="w",padx=18,pady=(12,3))
             for title in items:
                 row=self.frame(self.nav_content,SIDEBAR);row.pack(fill="x",padx=9,pady=1)
@@ -307,8 +308,8 @@ class GuardApp:
         if int(self.footer_engine.cget("wraplength"))!=footer_wrap:self.footer_engine.configure(wraplength=footer_wrap)
     def show(self,page):
         self.page=page
-        self.header.configure(text={"Overview":"Security centre","Web":"Web protection","Link":"Link checker","Breach":"Breach check","Monitor":"Live protection","Scan":"Scan centre","Results":"Threat findings","History":"Activity"}.get(page,page))
-        group="DEVICE" if page in ("Overview","Monitor","Scan","Results","Quarantine") else "WEB & PRIVACY" if page in ("Web","Link","Breach","Privacy") else "MANAGE"
+        self.header.configure(text={"Overview":"Security centre","Web":"Web protection","Link":"Link checker","Breach":"Breach check","Processes":"Process activity","Monitor":"Live protection","Scan":"Scan centre","Results":"Threat findings","History":"Activity"}.get(page,page))
+        group="DEVICE" if page in ("Overview","Monitor","Scan","Processes","Results","Quarantine") else "WEB & PRIVACY" if page in ("Web","Link","Breach","Privacy") else "MANAGE"
         self.eyebrow.configure(text="SECURITY  /  "+group)
         for k,b in self.nav.items():
             b.configure(style="Selected.Nav.TButton" if k==page else "Nav.TButton",image=self.nav_images[k][k==page])
@@ -333,6 +334,9 @@ class GuardApp:
         vertical.pack(side="right",fill="y");horizontal.pack(side="bottom",fill="x");table.pack(side="left",fill="both",expand=True)
         table.configure(yscrollcommand=vertical.set,xscrollcommand=horizontal.set)
         return table
+    def page_processes(self):
+        from . import process_page
+        process_page.show(self)
     def page_breach(self):
         from . import breach_page
         breach_page.page(self)
@@ -468,14 +472,18 @@ class GuardApp:
             self.label(f,explanation,9,MUTED,PANEL,wraplength=450,justify="left").grid(row=1,column=1,sticky="w")
             ttk.Button(f,text=action,command=lambda:self.show(destination)).grid(row=0,column=2,rowspan=2,sticky="e",padx=(10,0))
         module("Malware engine",self.engine_text,"Local scanning; operating-system protection stays separate.","Engine setup","Updates","Scan",True)
-        module("Live device protection",self.monitor_status,"Monitor readable local files while Guard is running.","Manage","Monitor","Monitor")
+        module("Live device protection",self.monitor_status,"Background inspection continues when the Guard window closes.","Manage","Monitor","Monitor")
         self.overview_incidents=tk.StringVar(value=f"{len(self.monitor_alerts):,} retained monitoring alerts")
         module("Threats & quarantine",self.overview_incidents,"Review evidence and isolated files before taking action.","Review","Monitor","Quarantine")
         module("Web protection",self.web_footer,"Local DNS filtering and optional browser extension.","Web tools","Web","Web")
         try:rows=intel.sources();total=sum(i['count'] for i in rows);feed=f"{len(rows)} local sources · {total:,} SHA-256 indicators"
         except Exception:feed="Local indicators unavailable"
         self.overview_feed=tk.StringVar(value=feed)
-        module("Threat intelligence",self.overview_feed,"Manage verified definitions and updates.","Updates","Updates","Updates")
+        module("Threat intelligence",self.overview_feed,"Manage verified definitions and reviewed local hashes.","Updates","Updates","Updates")
+        self.overview_process=tk.StringVar(value="Local process observations")
+        module("Process activity",self.overview_process,"Inspect executable hashes and measured process changes.","Inspect","Processes","Processes")
+        self.overview_breach=tk.StringVar(value="On-demand, private lookup")
+        module("Breach check",self.overview_breach,"Find password exposure without transmitting the password.","Check","Breach","Breach")
         if os.name=="nt":
             tk.Label(self.body,textvariable=self.defender_text,bg=BG,fg=MUTED,font=(FONT[0],9),anchor="w",wraplength=800,justify="left").pack(fill="x",pady=(0,3))
             ttk.Button(self.body,text="Refresh Defender status",command=self.refresh_defender_status).pack(anchor="w",pady=(2,6))
@@ -719,6 +727,8 @@ class GuardApp:
         self.detail_text.pack(fill="x",pady=(12,8));self.set_detail("Select a finding to inspect its evidence.")
         a=self.frame(self.body,BG);a.pack(fill="x")
         self.quarantine_button=ttk.Button(a,text="Move confirmed file to quarantine",command=self.do_quarantine,state="disabled");self.quarantine_button.pack(side="left")
+        from . import reviewed_ui
+        ttk.Button(a,text="Review selected hash",command=lambda:reviewed_ui.review_selected_finding(self)).pack(side="left",padx=(8,0))
         ttk.Button(a,text="Export retained findings (JSON)",command=self.export_findings).pack(side="right")
         self.label(self.body,f"Only review-worthy rows are retained (up to {self.log_limit:,}); CLI JSONL export can retain all individual results.",9,MUTED,BG,wraplength=750).pack(anchor="w",pady=10)
     def insert_finding(self,iid,item):
@@ -815,6 +825,8 @@ class GuardApp:
         if len(rows)>3:self.label(t,f"+ {len(rows)-3} more source(s)",9,MUTED,PANEL).pack(anchor="w")
         a=self.frame(t);a.pack(fill="x",pady=(10,0));ttk.Button(a,text="Import a local hash list",command=self.import_intel).pack(side="left",padx=(0,8));ttk.Button(a,text="Refresh MalwareBazaar",command=self.update_bazaar).pack(side="left",padx=(0,8));ttk.Button(a,text="Manage sources",command=self.manage_intel).pack(side="left")
         self.label(t,"Feed matches are review-only. No on-device file or hash is sent to any feed.",9,MUTED,PANEL,wraplength=730).pack(anchor="w",pady=(7,0))
+        from . import reviewed_ui
+        reviewed_ui.controls(self,t)
     def page_settings(self):
         c=self.card("Data controls");ttk.Checkbutton(c,text="Save only scan summary history locally",variable=self.history_enabled).pack(anchor="w",pady=8)
         self.label(c,"No cloud reputation lookup, automatic deletion or background kernel scanning. Guard works with your existing operating system protection.",10,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w")

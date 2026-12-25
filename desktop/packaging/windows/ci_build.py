@@ -32,6 +32,7 @@ def qualify_source():
     # Existing suite uses only generated harmless fixtures. Abort on any actual failure.
     run([sys.executable,'-m','unittest','discover','-s','tests','-v'])
     run([sys.executable,'tests/ui_smoke.py'])
+    run([sys.executable,'tests/reviewed_ui_smoke.py'])
     subprocess.run([sys.executable,'tests/qualify_official_engine.py'],cwd=ROOT,check=True,timeout=600)
     # Explicit native Windows ACL behavior must pass, not skip.
     from importlib.util import spec_from_file_location,module_from_spec
