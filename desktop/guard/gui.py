@@ -42,7 +42,7 @@ class GuardApp:
         self.engine=core.Engine();self.engine_text=tk.StringVar(value="Checking local malware engine…");self.defender_text=tk.StringVar(value="Checking Windows Defender status…" if os.name=="nt" else "Windows Defender is Windows-only");self.state=tk.StringVar(value="Ready")
         self.progress_path=tk.StringVar(value="No active scan");self.counts=core.summary_counter();self.last_summary=None;self.findings={};self.selected_roots=[];self.log_limit=4000
         self.queue=queue.Queue(maxsize=256);self.cancel=threading.Event();self.worker=None;self.page=None;self.scan_running=False;self.update_running=False;self.closed=False;self.row_map={}
-        self.nav={};self.release=None;self.install_request=None;self.staged_installer=None;self.update_status=tk.StringVar(value="Not checked yet");self.update_progress=tk.StringVar(value="");self.last_action=tk.StringVar(value="No recent update");self.engine_available=False;self.defender_available=False;self.update_kind=""
+        self.nav={};self.release=None;self.install_request=None;self.staged_installer=None;self.update_status=tk.StringVar(value="Not checked yet");self.update_progress=tk.StringVar(value="");self.last_action=tk.StringVar(value="No recent update");self.engine_available=False;self.defender_available=False;self.defender_busy=False;self.defender_next=0.;self.update_kind=""
         self.monitor_running=False;self.monitor_cancel=threading.Event();self.monitor_roots=[];self.monitor_scope=tk.StringVar(value="device");self.monitor_policy=tk.StringVar(value="notify");self.monitor_review=tk.BooleanVar(value=False);self.monitor_native=tk.BooleanVar(value=True);self.monitor_status=tk.StringVar(value="Live protection off");self.monitor_detail=tk.StringVar(value="Whole-device scope selected. Turn on monitoring to begin.");self.monitor_notice=tk.StringVar(value="");self.monitor_alerts=monitor.read_alerts();self.monitor_events=0;self.monitor_health=None;self.monitor_started=0.
         self.web_store=web.ListStore(Path.home()/".threatintercept-guard"/"web-domains.txt");self.web_proxy=None;self.web_busy=False;self.web_auto=tk.BooleanVar(value=False);self.web_next=0.;self.web_last_block=0;self.web_bell=0.;self.web_footer=tk.StringVar(value="Web DNS proxy off");self.web_status=tk.StringVar(value="Local DNS proxy off");self.web_ip=tk.StringVar();self.web_name=tk.StringVar()
         self.create_shell()
@@ -50,7 +50,15 @@ class GuardApp:
         root.protocol("WM_DELETE_WINDOW",self.on_close)
         root.after(100,self.drain)
         self.probe_engine()
-        if os.name=="nt":threading.Thread(target=lambda:self.queue.put(("defender_status",core.defender_status())),daemon=True).start()
+        if os.name=="nt":self.refresh_defender_status()
+    def refresh_defender_status(self):
+        if os.name!="nt" or self.closed or self.defender_busy:return
+        self.defender_busy=True;self.defender_next=time.monotonic()+120
+        self.defender_text.set("Microsoft Defender · checking current status… Guard does not replace Defender.")
+        def read_status():
+            status=core.defender_status()
+            if not self.closed:self.queue.put(("defender_status",status))
+        threading.Thread(target=read_status,daemon=True).start()
     def label(self,parent,text="",size=10,fg=TEXT,bg=PANEL,bold=False,**kw):
         return tk.Label(parent,text=text,font=(FONT[0],size,"bold" if bold else "normal"),fg=fg,bg=bg,anchor="w",**kw)
     def frame(self,parent,bg=PANEL,**kw):return tk.Frame(parent,bg=bg,**kw)
@@ -384,6 +392,7 @@ class GuardApp:
         module(1,1,"Threat intelligence",self.overview_feed,"Review definitions and verified app updates.","Update centre","Updates")
         if os.name=="nt":
             tk.Label(self.body,textvariable=self.defender_text,bg=BG,fg=MUTED,font=(FONT[0],9),anchor="w",wraplength=800,justify="left").pack(fill="x",pady=(0,3))
+            ttk.Button(self.body,text="Refresh Defender status",command=self.refresh_defender_status).pack(anchor="w",pady=(2,6))
         self.label(self.body,"No-match results do not guarantee safety. Guard does not upload inspected data.",9,MUTED,BG,wraplength=780,justify="left").pack(anchor="w")
     def refresh_overview(self):
         if self.page!="Overview" or not hasattr(self,"overview_head") or not self.overview_head.winfo_exists():return
@@ -420,7 +429,10 @@ class GuardApp:
         if not self.engine_available and not self.monitor_running:
             ttk.Button(c,text="Set up Guard's malware engine",style="Accent.TButton",command=self.begin_managed_setup).pack(anchor="w",pady=(5,2))
             self.label(c,"Without a ready signature engine, Guard performs limited local hash and static checks.",9,AMBER,PANEL,wraplength=730,justify="left").pack(anchor="w")
-        if os.name=="nt":self.label(c,size=9,fg=MUTED,bg=PANEL,textvariable=self.defender_text,wraplength=730,justify="left").pack(anchor="w",pady=(3,0))
+        if os.name=="nt":
+            tk.Label(c,textvariable=self.defender_text,bg=PANEL,fg=MUTED,font=(FONT[0],9),anchor="w",wraplength=730,justify="left").pack(fill="x",pady=(3,0))
+            self.label(c,"Keep Defender real-time protection enabled. Guard runs an independent inspection layer and never requests Defender exclusions.",9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w",pady=(3,0))
+            ttk.Button(c,text="Refresh Defender status",command=self.refresh_defender_status).pack(anchor="w",pady=(5,0))
         c=self.card("Monitoring preferences")
         scope_row=self.frame(c);scope_row.pack(fill="x",pady=(8,3))
         self.label(scope_row,"SCAN SCOPE",9,MUTED,PANEL,True).pack(anchor="w",pady=(0,4))
@@ -523,7 +535,8 @@ class GuardApp:
             ttk.Button(c,text="Microsoft Defender custom scan",command=self.defender_scan).pack(anchor="w",pady=(9,0))
         self.sync_progress()
     def defender_scan(self):
-        if self.scan_running or self.update_running or self.monitor_running:return
+        if self.scan_running or self.update_running or self.monitor_running:
+            messagebox.showinfo("Microsoft Defender","A Guard scan, update, or live monitoring session is active. Stop that Guard task before requesting a separate Defender batch scan to avoid overlapping inspections. Guard never changes Defender real-time settings.");return
         if not core.elevated():
             messagebox.showwarning("Microsoft Defender","Microsoft documents that this command requires an elevated session. Reopen Guard manually as administrator for this explicit Defender scan; Guard will not auto-elevate or change security settings.");return
         p=filedialog.askdirectory(parent=self.root,title="Select local folder for Defender custom scan")
@@ -644,7 +657,9 @@ class GuardApp:
         self.label(c,"Official ClamAV engine installs into Guard's own per-user storage. No manual folder, system service or Defender changes.",9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w",pady=(7,0))
         if os.name=="nt":
             tk.Label(c,textvariable=self.defender_text,bg=PANEL,fg=MUTED,font=(FONT[0],9),anchor="w",wraplength=700,justify="left").pack(fill="x",pady=(8,4))
-            ttk.Button(c,text="Update Microsoft Defender definitions",command=self.begin_defender_update).pack(anchor="w")
+            a=self.frame(c);a.pack(fill="x")
+            ttk.Button(a,text="Refresh Defender status",command=self.refresh_defender_status).pack(side="left",padx=(0,8))
+            ttk.Button(a,text="Update Microsoft Defender definitions",command=self.begin_defender_update).pack(side="left")
         t=self.card("Threat intelligence","Local hash indicators are contextual evidence, not automatic malware verdicts.")
         try:rows=intel.sources();label=f"{len(rows)} active local sources • {sum(i['count'] for i in rows):,} SHA-256 indicators"
         except Exception:rows=[];label="Indicator database unavailable"
@@ -709,7 +724,8 @@ class GuardApp:
         # The exact verified installer is now running. Leave the user profile alone.
         self.closed=True;self.root.destroy();return True
     def begin_defender_update(self):
-        if self.scan_running or self.update_running or self.monitor_running:return
+        if self.scan_running or self.update_running or self.monitor_running:
+            messagebox.showinfo("Microsoft Defender","Finish or stop the active Guard task before requesting an additional Defender definitions update. Defender updates and real-time protection remain independent under Windows settings.");return
         if not messagebox.askyesno("Microsoft Defender update","Run the installed Microsoft Defender security intelligence updater? It uses your existing vendor/update policy. Guard will not disable or change Defender settings."):return
         self.cancel=threading.Event();self.update_running=True;self.update_kind="definitions";self.state.set("UPDATING DEFENDER")
         def job():
@@ -819,8 +835,8 @@ class GuardApp:
                 self.engine=q[1];self.engine_available=bool(self.engine.version);self.engine_text.set(self.engine.name+("  ·  "+self.engine.version if self.engine.version else "  ·  Set up Guard malware engine in Updates"))
                 if self.page=="Monitor" and not self.monitor_running:self.show("Monitor")
             elif typ=="defender_status":
-                d=q[1]
-                self.defender_text.set(("Windows Defender: "+("enabled" if d.get("enabled") else "not enabled")+" · real-time "+("on" if d.get("realtime") else "off")+" · definitions "+str(d.get("age_days"))+" day(s) old") if d.get("available") else "Windows Defender status unavailable")
+                d=q[1];self.defender_available=bool(d.get("available"));self.defender_busy=False;self.defender_next=time.monotonic()+120
+                self.defender_text.set(core.defender_status_text(d))
             elif typ=="monitor":
                 kind,data=q[1:]
                 if kind=="running":self.monitor_status.set((("Device protection active · " if data.get("scope")=="device" else "Folder protection active · ") if data.get("version") else "Limited monitoring · ")+data['engine']);self.monitor_detail.set("Checking existing and changed files.")
@@ -891,9 +907,10 @@ class GuardApp:
                 else:messagebox.showwarning(action,str(data))
                 self.show(self.page)
                 if action in ("Signature update","Malware engine setup"):self.probe_engine()
-                if action=="Defender definition update":threading.Thread(target=lambda:self.queue.put(("defender_status",core.defender_status())),daemon=True).start()
+                if action=="Defender definition update":self.refresh_defender_status()
         if self.scan_running:self.stats_update()
         self.refresh_overview();self.refresh_web_status()
+        if os.name=="nt" and time.monotonic()>=self.defender_next:self.refresh_defender_status()
         if not self.closed:self.root.after(20 if not self.queue.empty() else 100,self.drain)
     def on_close(self):
         if self.web_proxy:

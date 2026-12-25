@@ -162,4 +162,64 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(bytes(mock.data),b"zINSTREAM\0"+struct.pack("!I",len(data))+data+b"\0"*4)
         self.assertEqual(r.status,"detected")
 
+class DefenderCoexistenceTests(unittest.TestCase):
+    def test_defender_normal_mode_is_distinct_from_guard(self):
+        status=core.parse_defender_status({"AMRunningMode":"Normal","AMServiceEnabled":True,
+            "AntivirusEnabled":True,"RealTimeProtectionEnabled":True,
+            "AntivirusSignatureVersion":"1.451.365.0","AntivirusSignatureAge":0,"IsTamperProtected":True})
+        self.assertTrue(status["available"])
+        self.assertEqual(status["version"],"1.451.365.0")
+        self.assertEqual(status["age_days"],0)
+        self.assertIn("Defender reports active real-time protection",core.defender_status_text(status))
+        self.assertIn("independently",core.defender_status_text(status))
+    def test_passive_edr_and_disabled_are_not_active(self):
+        for mode in ("Passive","EDR Block Mode","SxS Passive Mode","Normal"):
+            status=core.parse_defender_status({"AMRunningMode":mode,"AMServiceEnabled":True,
+                "AntivirusEnabled":True,"RealTimeProtectionEnabled":False})
+            text=core.defender_status_text(status)
+            self.assertIn("real-time off",text)
+            self.assertIn("not confirmed",text)
+        for mode in ("Passive","EDR Block Mode","SxS Passive Mode"):
+            status=core.parse_defender_status({"AMRunningMode":mode,"AMServiceEnabled":True,
+                "AntivirusEnabled":True,"RealTimeProtectionEnabled":True})
+            self.assertIn("not confirmed",core.defender_status_text(status))
+        status=core.parse_defender_status({"AMRunningMode":"Normal","AMServiceEnabled":False,
+            "AntivirusEnabled":False,"RealTimeProtectionEnabled":False})
+        self.assertIn("antivirus off",core.defender_status_text(status))
+    def test_missing_and_malformed_fields_are_unknown_not_off(self):
+        for data in ({},None,[],{"AntivirusEnabled":"false","RealTimeProtectionEnabled":1}):
+            self.assertFalse(core.parse_defender_status(data)["available"])
+            self.assertIn("unavailable",core.defender_status_text(core.parse_defender_status(data)))
+        status=core.parse_defender_status({"AMRunningMode":"Normal","AMServiceEnabled":True,
+            "AntivirusEnabled":True,"RealTimeProtectionEnabled":"True",
+            "AntivirusSignatureAge":4294967295,"AntivirusSignatureVersion":"invalid"})
+        self.assertIsNone(status["realtime"])
+        self.assertIsNone(status["age_days"])
+        self.assertIsNone(status["version"])
+        text=core.defender_status_text(status)
+        self.assertIn("real-time unknown",text)
+        self.assertIn("not confirmed",text)
+        self.assertNotIn("real-time off",text)
+    def test_status_command_is_read_only(self):
+        command=core.DEFENDER_STATUS_COMMAND
+        self.assertIn("Get-MpComputerStatus",command)
+        self.assertIn("AMRunningMode",command)
+        for forbidden in ("Set-MpPreference","Add-MpPreference","Remove-MpPreference","Stop-Service","DisableRealtimeMonitoring","MpCmdRun","Start-MpScan","Set-ItemProperty"):
+            self.assertNotIn(forbidden,command)
+    @unittest.skipUnless(os.name=="nt","Native read-only Defender fixture requires Windows")
+    def test_native_read_only_defender_status(self):
+        # The hosted runner's actual Defender state can vary. A failed/incomplete
+        # query must be honest; do not activate/deactivate or run a scan.
+        status=core.defender_status()
+        self.assertIsInstance(status["available"],bool)
+        text=core.defender_status_text(status)
+        self.assertIn("Microsoft Defender",text)
+        if not status["available"]:self.assertIn("verify in Windows Security",text)
+        else:
+            for field in ("enabled","realtime","service","tamper_protected"):
+                self.assertTrue(status[field] is None or type(status[field]) is bool)
+            if "reports active real-time protection" in text:
+                self.assertEqual(status["mode"],"Normal (active)")
+                for field in ("enabled","realtime","service"):self.assertIs(status[field],True)
+
 if __name__=="__main__":unittest.main()

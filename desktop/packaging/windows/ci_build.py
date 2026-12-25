@@ -55,6 +55,9 @@ def qualify_frozen(gui,cli,work):
     home=work/'qa-home';folder=home/'Downloads';folder.mkdir(parents=True);feed=work/'qa-intel.txt';fixture=b'Harmless frozen monitor QA file, not executable';feed.write_text(hashlib.sha256(fixture).hexdigest()+'\n',encoding='ascii')
     env={**os.environ,'USERPROFILE':str(home),'HOME':str(home)}
     run([c,'intel-import',feed,'--name','QA review fixture','--confirm'],env=env)
+    # Query Defender read-only from the exact frozen CLI before monitoring.
+    # Native Windows runner policy varies; never enable/disable Defender for QA.
+    defender_before=json.loads(run([c,'defender-status'],env=env,capture_output=True,text=True).stdout)
     p=subprocess.Popen([str(c),'monitor',str(folder),'--no-native-notifications','--confirm'],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
     q=queue.Queue();threading.Thread(target=lambda:[q.put(line) for line in p.stdout],daemon=True).start();found=False
     try:
@@ -68,6 +71,22 @@ def qualify_frozen(gui,cli,work):
                 if event.get('status')!='review' or 'Notification only' not in event.get('action',''):raise RuntimeError('Unexpected monitor alert classification')
                 found=True;break
         if not found or (folder/'qa-new-file.txt').read_bytes()!=fixture:raise RuntimeError('Frozen monitor did not detect the new harmless file or changed it')
+        if p.poll() is not None:raise RuntimeError('Frozen monitor unexpectedly exited')
+        defender_during=json.loads(run([c,'defender-status'],env=env,capture_output=True,text=True).stdout)
+        if p.poll() is not None:raise RuntimeError('Frozen monitor exited during Defender status query')
+        if defender_before.get('available') and defender_during.get('available'):
+            observed=[]
+            for field in ('enabled','realtime','service','mode','tamper_protected'):
+                a,b=defender_before.get(field),defender_during.get(field)
+                if a is not None and b is not None:
+                    if a!=b:raise RuntimeError('Defender reported changed protection state during harmless Guard monitoring: '+field)
+                    observed.append(field)
+            active=(defender_before.get('mode')=='Normal (active)' and
+                    all(defender_before.get(x) is True and defender_during.get(x) is True for x in ('enabled','realtime','service')) and
+                    defender_during.get('mode')=='Normal (active)')
+            print('Defender read-only coexistence observation: '+('active real-time protection remained on' if active else 'active mode not confirmed')+'; unchanged known fields: '+(', '.join(observed) or 'none'))
+        else:
+            print('Defender read-only coexistence observation: status unavailable on runner; active protection not verified')
     finally:
         if p.poll() is None:
             try:p.send_signal(signal.CTRL_BREAK_EVENT);p.wait(timeout=5)

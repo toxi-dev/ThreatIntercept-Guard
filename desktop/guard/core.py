@@ -610,16 +610,63 @@ def defender_binary():
     if candidates:return str(max(candidates,key=lambda x:x[0])[1])
     q=Path(os.environ.get("ProgramFiles",r"C:\Program Files"))/"Windows Defender"/"MpCmdRun.exe"
     return str(q) if q.is_file() else None
+# Read-only Windows Defender integration. Guard is an additional local scan/monitor
+# layer, never a Windows Security Center antivirus replacement.
+DEFENDER_STATUS_COMMAND = (
+    "$ErrorActionPreference='Stop'; "
+    "[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); "
+    "Get-MpComputerStatus | Select-Object AMRunningMode,AMServiceEnabled,"
+    "AntivirusEnabled,RealTimeProtectionEnabled,AntivirusSignatureVersion,"
+    "AntivirusSignatureAge,IsTamperProtected | ConvertTo-Json -Compress"
+)
+def parse_defender_status(data):
+    """Distinguish a reported disabled protection from missing or invalid data."""
+    if not isinstance(data,dict):
+        return {"available":False,"detail":"Defender status unavailable"}
+    def boolean(key):
+        value=data.get(key)
+        return value if type(value) is bool else None
+    enabled,realtime,service,tamper=(boolean(key) for key in
+        ("AntivirusEnabled","RealTimeProtectionEnabled","AMServiceEnabled","IsTamperProtected"))
+    value=data.get("AMRunningMode")
+    modes={"normal":"Normal (active)","passive":"Passive","edr block mode":"EDR Block Mode","sxs passive mode":"SxS Passive Mode"}
+    mode=modes.get(value.strip().lower()) if isinstance(value,str) else None
+    if mode is None and all(x is None for x in (enabled,realtime,service)):
+        return {"available":False,"detail":"Defender status unavailable"}
+    age=data.get("AntivirusSignatureAge")
+    if type(age) is not int or not 0<=age<=36500:age=None
+    version=data.get("AntivirusSignatureVersion")
+    if not isinstance(version,str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,6}",version) or len(version)>64:version=None
+    return {"available":True,"enabled":enabled,"realtime":realtime,"service":service,
+            "tamper_protected":tamper,"mode":mode,"version":version,"age_days":age}
 def defender_status():
     if os.name!="nt":return {"available":False,"detail":"Windows only"}
     exe=Path(os.environ.get("SystemRoot",r"C:\Windows"))/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
     try:
-        r=subprocess.run([str(exe),"-NoProfile","-NonInteractive","-Command","Get-MpComputerStatus | Select-Object AntivirusEnabled,RealTimeProtectionEnabled,AntivirusSignatureVersion,AntivirusSignatureAge | ConvertTo-Json -Compress"],
+        # Fixed, noninteractive read-only command: no preferences, services, exclusions,
+        # registration or scan invocations. Missing fields are unknown, not false.
+        r=subprocess.run([str(exe),"-NoProfile","-NonInteractive","-Command",DEFENDER_STATUS_COMMAND],
                          capture_output=True,timeout=12,creationflags=process_flags())
         if r.returncode:return {"available":False,"detail":"Defender status unavailable"}
-        d=json.loads(r.stdout.decode("utf-8-sig",errors="replace"))
-        return {"available":True,"enabled":bool(d.get("AntivirusEnabled")),"realtime":bool(d.get("RealTimeProtectionEnabled")),"version":d.get("AntivirusSignatureVersion"),"age_days":d.get("AntivirusSignatureAge")}
+        return parse_defender_status(json.loads(r.stdout.decode("utf-8-sig",errors="strict")))
     except (OSError,ValueError,subprocess.SubprocessError):return {"available":False,"detail":"Defender status unavailable"}
+def defender_status_text(status):
+    prefix="Microsoft Defender · "
+    if not status.get("available"):
+        return prefix+"status unavailable; verify in Windows Security. Guard does not replace Defender."
+    def state(key):
+        value=status.get(key)
+        return "on" if value is True else "off" if value is False else "unknown"
+    mode=status.get("mode") or "unknown"
+    age=status.get("age_days")
+    definitions="unknown" if age is None else f"{age} day(s) old"
+    text=prefix+f"mode {mode} · antivirus {state('enabled')} · real-time {state('realtime')} · definitions {definitions}"
+    if status.get("service") is not None:text+=" · service "+state("service")
+    if status.get("tamper_protected") is not None:text+=" · tamper protection "+state("tamper_protected")
+    active=(mode=="Normal (active)" and status.get("enabled") is True
+            and status.get("realtime") is True and status.get("service") is True)
+    return text+(". Defender reports active real-time protection; Guard can run alongside independently."
+                 if active else ". Active real-time protection not confirmed; verify in Windows Security. Guard does not replace Defender.")
 def interpret_defender(code):
     if code==0:return "completed â€” Defender returned 0; this is not a per-file clean verdict"
     if code==2:return "review â€” detection, action-required or scan error; consult Defender output"
