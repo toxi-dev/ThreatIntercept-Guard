@@ -1,19 +1,18 @@
-# ThreatIntercept Guard for Android 0.1.3
+# ThreatIntercept Guard for Android 0.1.13
 
-A local-first **on-demand security inspection utility**, not a full native real-time antivirus. No accessibility service, device administrator, VPN interception, root or broad filesystem permission. Supports Android 8+; target API 36.
+Local-first security inspection and opt-in live protection for Android 8+. Quick scan inspects visible installed APKs. Full scan and live protection cover readable shared storage when the user explicitly grants access; private app data, system partitions and inaccessible files remain outside scope. Foreground protection needs visible notifications, can be stopped at any time, and reports exclusions and stale/pending inspection. There is no root, device-admin, accessibility interception or VPN/TLS interception.
 
-- Scan selected files or accessible folders through Android's Storage Access Framework.
-- Inspect every byte with SHA-256 streaming, file-header classification, 33 historical exact SHA-256 indicators from primary Android threat research, EICAR harmless test signature, imported exact SHA-256 indicators, and file-extension mismatch advisories.
-- Inspect readable installed base/split APK files; review public app package metadata, signing certificate fingerprint, and granted sensitive permissions. Android may hide protected packages/files or deny reads.
-- Scan progress/cancellation, findings, inaccessible-object errors, local recent summary history, and system privacy/security manager shortcuts.
-- No deletion, automatic remediation, or upload; investigate findings before manually removing through Android. "No match" never establishes safety.
-- No behaviour emulation, archive extraction, VPN/real-time monitoring, or access to other apps' private directories. EICAR is harmless. Built-in data is a small historical starter pack plus EICAR; import a trusted malware hash feed for broader practical exact-signature detection. Source reports are attributed within res/raw/starter_indicators.txt. Imported hash lists supplement the starter pack and are user-supplied intelligence, not signed or independently verified.
-- Import one SHA-256 per line; optional label separated by space, comma or semicolon. Blank lines and # comments allowed. Limits: 12 MB / 100,000 unique hashes, 512 chars per row. All files streamed without copying. Folder cap 5,000 objects; results display cap ~150 items, totals include remaining items.
-- UI uses Android native views; no Google services dependency. Network permission is used only for explicitly initiated definition and release updates; no destructive storage access.
+The native app includes local SHA-256 and static inspection, updated research indicators, link inspection without visiting URLs, optional Android traffic statistics, recoverable quarantine, and signed app updates. Keep platform security enabled. No match is not a guarantee of safety; Guard does not claim a broad signature engine or guaranteed immediate coverage on Android. No scanned file content, inventory, file hashes or visited URLs are uploaded.
 
-Build with Android SDK 36+ and build-tools 36+, JDK 17+ using build.sh. Set ANDROID_JAR if using a non-default platform such as android-37.2. APK signing requires your **own** keystore/password file; do not distribute secrets. No Gradle is required. Install signed APK by sideloading via Android's installer. A fresh install is required if package signing certificate differs. No Play Store claim.
+## Current install and use
 
-Sources: Android developer docs on Storage Access Framework and package visibility; EICAR official test file https://www.eicar.org/download-anti-malware-testfile/. Package inventory capability is used only locally for core security auditing.
+Download the original-signed Android APK from official GitHub Releases. Android requires consent for the update installer; an update signed with the same original certificate preserves your data. Use Protect to enable readable-storage monitoring and Scan for quick/full/custom inspection. Network provides local aggregate stats and offline link checking. More contains app updates and review controls.
+
+Build with Android SDK 36+, build-tools 36+, JDK 17+ and build.sh. Set ANDROID_JAR for a non-default SDK platform. Use your own keystore for independently built APKs. Never distribute private signing material.
+
+## Historical release notes
+
+References below describe earlier versions and their then-current limits; use the current scope above and latest release notes for current behavior.
 
 ## Android 0.1.2
 Native dashboard and five-section navigation; opt-in **Settings → Update now** downloads only typed ESET sample hashes and Meta malware hash / historical mobile-app package advisories via HTTPS. Sources are refreshed atomically one at a time; failed or empty feeds leave the previous version untouched. Package-name advisory matches never become file signatures or automatic removals. ESET sources: https://github.com/eset/malware-ioc (BSD-2-Clause); Meta sources: https://github.com/meta/threat-research (MIT). Source records are research indicators and may be old; no real-time or behavior-based detection implied. No file, hash, package inventory, or credentials are uploaded. ESET fetch enumerates only `samples.sha256` entries at an immutable revision. Maximum 350 lists/100,000 unique hashes per ESET fetch. User imports and bundled research signatures remain local. Abuse.ch requires approved authenticated access and is not included.
@@ -66,3 +65,7 @@ The protection dashboard distinguishes initial/pending inspection, exclusions, s
 
 ## 0.1.12 local link inspection
 The link checker now displays the actual destination and local warning-list status, and flags user information, HTTP, internationalized hostnames, IP addresses and unusual ports for review. Malformed or ambiguous links do not receive a safety verdict. Links are neither opened nor uploaded. These signals do not prove malicious activity or safety.
+
+## 0.1.13 interface refresh
+
+Updated native mobile presentation. The same Android permission and accessible-storage scope limits apply; the redesign does not add privileged access.
