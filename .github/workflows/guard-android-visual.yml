@@ -1,0 +1,80 @@
+name: Guard Android native visual qualification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  visual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Android tools and one emulator image
+        run: |
+          sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          test -e /dev/kvm
+          sudo chmod a+rw /dev/kvm
+      - name: Build with temporary test-only signing identity
+        run: |
+          export KEYSTORE="$RUNNER_TEMP/qa.p12" KEYPASS_FILE="$RUNNER_TEMP/qa.password"
+          umask 077
+          openssl rand -hex 18 > "$KEYPASS_FILE"
+          keytool -genkeypair -storetype PKCS12 -keystore "$KEYSTORE" -storepass:file "$KEYPASS_FILE" -alias guard -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=Isolated Guard QA'
+          bash android/build.sh
+      - name: Boot clean Android and capture actual native screens
+        run: |
+          set -eu
+          echo no | avdmanager create avd --force --name guard-qa --package 'system-images;android-35;google_apis;x86_64' --device pixel_6
+          emulator -avd guard-qa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 300 adb wait-for-device
+          for i in $(seq 1 120); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" != 1 ] || break; sleep 2; done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell wm size 1080x2400
+          adb shell wm density 440
+          adb shell input keyevent 82
+          adb install android/build/ThreatIntercept-Guard-Android-0.1.6.apk
+          adb shell am start -n org.threatintercept.guard/.MainActivity
+          sleep 3
+          mkdir -p screens
+          adb shell uiautomator dump /sdcard/guard.xml >/dev/null
+          adb pull /sdcard/guard.xml screens/home.xml >/dev/null
+          adb exec-out screencap -p > screens/home.png
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET,subprocess,re
+          root=ET.parse('screens/home.xml')
+          labels=[e.get('text') for e in root.iter('node')]
+          assert 'Live protection is off' in labels,labels
+          assert 'Scan your device' in labels,labels
+          node=next(e for e in root.iter('node') if e.get('text')=='Protect')
+          x1,y1,x2,y2=map(int,re.findall(r'\d+',node.get('bounds')))
+          subprocess.run(['adb','shell','input','tap',str((x1+x2)//2),str((y1+y2)//2)],check=True)
+          PY
+          sleep 2
+          adb shell uiautomator dump /sdcard/guard.xml >/dev/null
+          adb pull /sdcard/guard.xml screens/protect.xml >/dev/null
+          adb exec-out screencap -p > screens/protect.png
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET,subprocess,re
+          root=ET.parse('screens/protect.xml')
+          labels=[e.get('text') for e in root.iter('node')]
+          assert 'Device protection' in labels,labels
+          assert 'Live protection is off' in labels,labels
+          assert 'View quarantine' in labels,labels
+          node=next(e for e in root.iter('node') if e.get('text')=='Scan')
+          x1,y1,x2,y2=map(int,re.findall(r'\d+',node.get('bounds')))
+          subprocess.run(['adb','shell','input','tap',str((x1+x2)//2),str((y1+y2)//2)],check=True)
+          PY
+          sleep 2
+          adb shell uiautomator dump /sdcard/guard.xml >/dev/null
+          adb pull /sdcard/guard.xml screens/scan.xml >/dev/null
+          adb exec-out screencap -p > screens/scan.png
+          grep -q 'Scan centre' screens/scan.xml
+          adb shell pidof org.threatintercept.guard
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: Guard-Android-0.1.6-native-screens
+          path: screens/
+          if-no-files-found: warn

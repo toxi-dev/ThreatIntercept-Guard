@@ -8,7 +8,7 @@ An independent ToxiTech Network project for local-first malware inspection and d
 | --- | --- | --- |
 | Windows x64 | [0.3.0](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/v0.3.0) | Native scanner, local engine integration, opt-in folder monitoring and signed application updates. Hosted Windows native qualification passed; not Authenticode-signed. |
 | Linux x64 | [0.3.0](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/v0.3.0) | Native scanner, privacy review and opt-in monitored folders while the app remains open. Portable source is available for systems not compatible with the native binary. |
-| Android | [0.1.5](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/android-v0.1.5) | Quick/full/custom inspection of readable APKs and shared files, optional selected-folder monitoring and recoverable quarantine. Android-private and system files remain inaccessible. |
+| Android | [0.1.6](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/android-v0.1.6) | Quick/full/custom inspection of readable APKs and shared files, optional selected-folder monitoring and recoverable quarantine. Android-private and system files remain inaccessible. |
 | Browser Guard | [0.2.0 release](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/v0.2.0) | Local browser blocking with opt-in public malicious-domain warning lists. Firefox permanent installation requires Mozilla signing. |
 
 Keep your OS's real-time protection enabled. A clean or no-match scan is not a guarantee of safety; Guard is not a kernel-level real-time antivirus. Monitoring is opt-in and limited to the documented accessible scope.
