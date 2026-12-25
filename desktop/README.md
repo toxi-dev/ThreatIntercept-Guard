@@ -2,7 +2,7 @@
 
 0.3.1 redesign: native security centre with live protection status, quick/full/custom scan shortcuts, separated last-scan metrics and grouped security modules. No engine, monitoring, quarantine or permission defaults changed.
 
-A fully open-source, local-first endpoint scanner for Windows and Linux. Guard reads every accessible byte of selected regular files, computes SHA-256, applies bounded static file analysis, and integrates with installed malware engines. It is an on-demand scanner with opt-in continuous folder monitoring, not a kernel-level real-time antivirus. No tool can reliably determine the purpose or maliciousness of every program solely by analyzing bytes.
+A fully open-source, local-first endpoint scanner for Windows and Linux. Guard reads every accessible byte of selected regular files, computes SHA-256, applies bounded static file analysis, and integrates with installed malware engines. It is an on-demand scanner with opt-in continuous monitoring of accessible local files, not a kernel-level real-time antivirus. No tool can reliably determine the purpose or maliciousness of every program solely by analyzing bytes.
 
 ## Run
 
@@ -19,11 +19,11 @@ Quick scan inspects common personal folders; full scan covers accessible local v
 
 Quarantine only acts after explicit selection and confirmation on confirmed detections in ordinary personal directories, with stable identity/digest, same filesystem, non-elevated session and link safety checks. It is reversible; restore never overwrites an existing file. Imported feed matches cannot authorize confirmed malware quarantine or permanent deletion; only opt-in reversible review isolation in eligible monitored folders is permitted. Reports/history are local; scan history stores summary counts, not private file paths or hashes. The CLI can explicitly export all individual rows into a new local JSONL file.
 
-## Continuous folder protection (new in 0.3)
+## Continuous device protection
 
-Open **Monitor**, select one to eight distinct folders within Downloads, Desktop or Documents, choose an action for confirmed threats and explicitly start. Guard first observes existing files; then scans stable new/changed regular files after two polls, at approximately four-second intervals (plus engine scan time). It polls at most 30,000 directory entries and scans up to 12 pending files per cycle. Large folders and command-line ClamAV scans may take longer; local clamd is recommended. No kernel-level execution interception, memory scanning or all-device real-time coverage. Guard runs monitoring only while the app remains open (minimize is fine); closing it stops monitoring. No stealth service or autorun.
+Open **Live protection** and select **Turn on protection**. The default **Whole device** scope discovers accessible local fixed/removable volumes automatically, including common Linux disk filesystems and Windows local drives; no mandatory folder picker. It repeatedly walks those volumes in bounded slices with a bounded in-memory identity cache and interleaved checks of Downloads, Desktop and Documents. It validates file identity before and after inspection. Larger devices take longer; there is no guarantee of immediate detection between visits. Network, virtual, unknown, inaccessible, linked/reparse, Guard-private, special-file and offline/cloud-placeholder paths are excluded; mounted local volumes are rediscovered each cycle. Status reports completed sweeps, entries visited, inspections, alerts, skips and errors. It never asserts "fully protected." Local clamd is recommended over slower per-file command-line ClamAV. Keep native OS real-time protection enabled. **Custom personal folders** retains the optional one-to-eight-folder watcher with two stable metadata observations and a 30,000-entry cap. Guard monitors only while open (minimize is fine); closing it stops monitoring. There is no kernel interception, memory scanning or hidden service/autorun.
 
-Choose one confirmed-threat action per session:
+Choose one confirmed-threat action per session. In whole-device scope automatic actions still only apply to eligible personal Downloads/Desktop/Documents files; other findings notify only. Nothing moves automatically by default:
 
 - **Notify** (default): read-only, file untouched.
 - **Quarantine**: explicitly enable safe, reversible isolation of confirmed real-engine detections.
@@ -62,6 +62,7 @@ python -m guard intel-remove 'Authorized local feed' --confirm
 python -m guard check-app-update --yes
 python -m guard check-app-update --yes --download-dir /path/to/personal/downloads
 python -m guard quarantine-list
+python -m guard monitor --confirm # whole-device monitoring; no folder argument required
 python -m guard monitor "$HOME/Downloads" --confirm
 python -m guard monitor "$HOME/Downloads" --confirmed-action quarantine --isolate-review --confirm
 python -m guard monitor-alerts

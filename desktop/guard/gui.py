@@ -33,7 +33,7 @@ class GuardApp:
         self.progress_path=tk.StringVar(value="No active scan");self.counts=core.summary_counter();self.last_summary=None;self.findings={};self.selected_roots=[];self.log_limit=4000
         self.queue=queue.Queue(maxsize=256);self.cancel=threading.Event();self.worker=None;self.page=None;self.scan_running=False;self.update_running=False;self.closed=False;self.row_map={}
         self.nav={};self.release=None;self.update_status=tk.StringVar(value="Not checked yet");self.update_progress=tk.StringVar(value="");self.last_action=tk.StringVar(value="No recent update");self.engine_available=False;self.defender_available=False;self.update_kind=""
-        self.monitor_running=False;self.monitor_cancel=threading.Event();self.monitor_roots=[];self.monitor_policy=tk.StringVar(value="notify");self.monitor_review=tk.BooleanVar(value=False);self.monitor_native=tk.BooleanVar(value=True);self.monitor_status=tk.StringVar(value="Folder monitoring off");self.monitor_detail=tk.StringVar(value="Choose folders to start monitoring.");self.monitor_notice=tk.StringVar(value="");self.monitor_alerts=monitor.read_alerts();self.monitor_events=0;self.monitor_health=None;self.monitor_started=0.
+        self.monitor_running=False;self.monitor_cancel=threading.Event();self.monitor_roots=[];self.monitor_scope=tk.StringVar(value="device");self.monitor_policy=tk.StringVar(value="notify");self.monitor_review=tk.BooleanVar(value=False);self.monitor_native=tk.BooleanVar(value=True);self.monitor_status=tk.StringVar(value="Live protection off");self.monitor_detail=tk.StringVar(value="Whole-device scope selected. Turn on monitoring to begin.");self.monitor_notice=tk.StringVar(value="");self.monitor_alerts=monitor.read_alerts();self.monitor_events=0;self.monitor_health=None;self.monitor_started=0.
         self.web_store=web.ListStore(Path.home()/".threatintercept-guard"/"web-domains.txt");self.web_proxy=None;self.web_busy=False;self.web_auto=tk.BooleanVar(value=False);self.web_next=0.;self.web_last_block=0;self.web_bell=0.;self.web_footer=tk.StringVar(value="Web DNS proxy off");self.web_status=tk.StringVar(value="Local DNS proxy off");self.web_ip=tk.StringVar();self.web_name=tk.StringVar()
         self.create_shell()
         self.show("Overview")
@@ -203,7 +203,7 @@ class GuardApp:
             ttk.Button(f,text=action,command=lambda:self.show(destination)).pack(anchor="w",padx=15,pady=(0,10))
             return f
         module(0,0,"Malware engine",self.engine_text,"Local scanning; OS protection remains separate.","Manage engines","Updates")
-        module(1,0,"Live folder protection",self.monitor_status,"Monitor explicitly selected personal folders.","Open protection","Monitor")
+        module(1,0,"Live device protection",self.monitor_status,"Inspect accessible local volumes and changed files.","Open protection","Monitor")
         self.overview_incidents=tk.StringVar(value=f"{len(self.monitor_alerts):,} retained monitoring alerts")
         module(0,1,"Threats & quarantine",self.overview_incidents,"Inspect findings before taking action.","Review alerts","Monitor")
         try:rows=intel.sources();total=sum(i['count'] for i in rows);feed=f"{len(rows)} local sources · {total:,} SHA-256 indicators"
@@ -216,18 +216,18 @@ class GuardApp:
     def refresh_overview(self):
         if self.page!="Overview" or not hasattr(self,"overview_head") or not self.overview_head.winfo_exists():return
         status=self.monitor_status.get()
-        active=self.monitor_running and status.startswith("Folder protection active")
+        active=self.monitor_running and status.startswith(("Device protection active","Folder protection active"))
         health=self.monitor_health
         ready=active and health is not None and not health['warning'] and not health['pending'] and time.monotonic()-health['time']<120
         if self.scan_running:title="Scanning your device";detail="Local inspection in progress. You can follow activity in Scan centre.";color=TEXT
-        elif ready:title="Folder protection active";detail=self.monitor_detail.get();color=GREEN
+        elif ready:title="Device protection active" if status.startswith("Device protection active") else "Folder protection active";detail=self.monitor_detail.get();color=GREEN
         elif active:
-            title="Monitoring · limited coverage" if health and health['warning'] else "Monitoring · inspection pending"
+            title=("Device monitoring · sweeping" if health and health.get("scope")=="device" else "Monitoring · limited coverage" if health and health['warning'] else "Monitoring · inspection pending")
             detail=self.monitor_detail.get()
             if health and time.monotonic()-health['time']>=120:detail="Waiting for the next scan cycle; last coverage reading is over two minutes old."
             color=AMBER
         elif self.monitor_running:title="Protection is starting or interrupted";detail=status;color=AMBER
-        else:title="Live protection is off";detail="Run an on-demand scan or enable continuous monitoring for selected folders.";color=AMBER
+        else:title="Live protection is off";detail="Run an on-demand scan or turn on continuous monitoring of accessible local volumes.";color=AMBER
         self.overview_head.configure(text=title,fg=color);self.overview_sub.configure(text=detail)
         c=self.overview_shield
         if self.overview_paint!=color or self.overview_paint_state!=(ready,self.scan_running):
@@ -241,18 +241,25 @@ class GuardApp:
             for widget,num in zip(self.overview_metrics,(self.counts["files"],self.counts["detected"],self.counts["review"]+self.counts["incomplete"]+self.counts["errors"])):
                 if widget.winfo_exists():widget.configure(text=f"{num:,}")
     def page_monitor(self):
-        c=self.card("Continuous folder protection")
+        c=self.card("Continuous device protection")
         tk.Label(c,textvariable=self.monitor_status,bg=PANEL,fg=TEXT if self.monitor_running else MUTED,font=(FONT[0],14,"bold"),anchor="w").pack(fill="x",pady=(8,4))
         tk.Label(c,textvariable=self.monitor_detail,bg=PANEL,fg=MUTED,font=(FONT[0],9),anchor="w",wraplength=730,justify="left").pack(fill="x",pady=(0,5))
-        self.label(c,"Scans new and changed files in selected personal folders while Guard remains open. Stable files only; not a kernel hook or full-device execution blocker.",9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w")
-        row=self.frame(c);row.pack(fill="x",pady=(8,5));self.monitor_folder_label=self.label(row,", ".join(core.safe_display(r) for r in self.monitor_roots) if self.monitor_roots else "No folders selected",9,TEXT,PANEL,wraplength=625,justify="left");self.monitor_folder_label.pack(side="left",fill="x",expand=True)
-        ttk.Button(row,text="Add folder",command=self.monitor_choose,state="disabled" if self.monitor_running else "normal").pack(side="right",padx=(5,0));ttk.Button(row,text="Clear",command=self.monitor_clear,state="disabled" if self.monitor_running else "normal").pack(side="right")
-        policy_row=self.frame(c);policy_row.pack(fill="x",pady=(6,4));self.label(policy_row,"Confirmed threat",10,TEXT,PANEL,True).pack(side="left",padx=(0,12))
+        self.label(c,"Cycles through accessible local files while Guard stays open. Polling, not a kernel hook: keep OS protection enabled. Protected paths, links, network/virtual filesystems and offline cloud placeholders are excluded.",9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w")
+        scope_row=self.frame(c);scope_row.pack(fill="x",pady=(8,3))
+        self.label(scope_row,"Scope",10,TEXT,PANEL,True).pack(side="left",padx=(0,12))
+        for mode,title in (("device","Whole device (recommended)"),("folders","Custom personal folders")):
+            tk.Radiobutton(scope_row,text=title,variable=self.monitor_scope,value=mode,bg=PANEL,fg=TEXT,selectcolor=PANEL2,activebackground=PANEL,activeforeground=TEXT,font=(FONT[0],10),state="disabled" if self.monitor_running else "normal",command=lambda:self.show("Monitor")).pack(side="left",padx=(0,8))
+        if self.monitor_scope.get()=="folders":
+            row=self.frame(c);row.pack(fill="x",pady=(3,5));self.monitor_folder_label=self.label(row,", ".join(core.safe_display(r) for r in self.monitor_roots) if self.monitor_roots else "No folders selected",9,TEXT,PANEL,wraplength=625,justify="left");self.monitor_folder_label.pack(side="left",fill="x",expand=True)
+            ttk.Button(row,text="Add folder",command=self.monitor_choose,state="disabled" if self.monitor_running else "normal").pack(side="right",padx=(5,0));ttk.Button(row,text="Clear",command=self.monitor_clear,state="disabled" if self.monitor_running else "normal").pack(side="right")
+        else:
+            self.label(c,"Local volumes discovered automatically; no folder picker.",9,MUTED,PANEL).pack(anchor="w",pady=(0,3))
+        policy_row=self.frame(c);policy_row.pack(fill="x",pady=(6,4));self.label(policy_row,"Eligible personal threats",10,TEXT,PANEL,True).pack(side="left",padx=(0,12))
         for choice,title in (("notify","Notify"),("quarantine","Quarantine"),("purge","Permanently delete")):
             rb=tk.Radiobutton(policy_row,text=title,variable=self.monitor_policy,value=choice,bg=PANEL,fg=TEXT,selectcolor=PANEL2,activebackground=PANEL,activeforeground=TEXT,font=(FONT[0],10),state="disabled" if self.monitor_running else "normal");rb.pack(side="left",padx=(0,6))
         ttk.Checkbutton(c,text="Temporarily isolate eligible unconfirmed indicators pending my review",variable=self.monitor_review,state="disabled" if self.monitor_running else "normal").pack(anchor="w",pady=4)
         ttk.Checkbutton(c,text="Request native OS notifications (in-app alerts always retained)",variable=self.monitor_native,state="disabled" if self.monitor_running else "normal").pack(anchor="w",pady=4)
-        row=self.frame(c);row.pack(fill="x",pady=(8,0));ttk.Button(row,text="Start monitoring",style="Accent.TButton",command=self.begin_monitor,state="disabled" if self.monitor_running else "normal").pack(side="left",padx=(0,8));ttk.Button(row,text="Stop monitoring",command=self.stop_monitor,state="normal" if self.monitor_running else "disabled").pack(side="left")
+        row=self.frame(c);row.pack(fill="x",pady=(8,0));ttk.Button(row,text="Turn on protection",style="Accent.TButton",command=self.begin_monitor,state="disabled" if self.monitor_running else "normal").pack(side="left",padx=(0,8));ttk.Button(row,text="Stop monitoring",command=self.stop_monitor,state="normal" if self.monitor_running else "disabled").pack(side="left")
         tk.Label(c,textvariable=self.monitor_notice,bg=PANEL,fg=AMBER,font=(FONT[0],9),anchor="w",wraplength=730,justify="left").pack(fill="x",pady=(4,0))
         self.label(self.body,"Recent monitoring alerts",13,TEXT,BG,True).pack(anchor="w",pady=(0,6))
         table=ttk.Treeview(self.body,columns=("status","path","action"),show="headings",height=4,selectmode="browse")
@@ -261,7 +268,7 @@ class GuardApp:
         for i,a in enumerate(reversed(self.monitor_alerts[-100:])):table.insert("","end",iid=str(i),values=(a.get('status',''),a.get('path',''),a.get('action','')))
         row=self.frame(self.body,BG);row.pack(fill="x",pady=(6,0));ttk.Button(row,text="Review selected alert",command=self.show_monitor_alert).pack(side="left",padx=(0,8));ttk.Button(row,text="Open quarantine",command=lambda:self.show("Quarantine")).pack(side="left")
     def monitor_choose(self):
-        if self.monitor_running:return
+        if self.monitor_running or self.monitor_scope.get()!="folders":return
         p=filedialog.askdirectory(parent=self.root,title="Choose a personal folder to monitor",initialdir=Path.home()/"Downloads")
         if p:
             try:policy=monitor.validate_policy(monitor.Policy(tuple(self.monitor_roots+[Path(p)]),native_notifications=False));self.monitor_roots=list(policy.roots)
@@ -271,26 +278,27 @@ class GuardApp:
         if not self.monitor_running:self.monitor_roots=[];self.show("Monitor")
     def begin_monitor(self):
         if self.scan_running or self.update_running or self.monitor_running:messagebox.showwarning("Monitor","Finish current operation first.");return
-        try:p=monitor.validate_policy(monitor.Policy(tuple(self.monitor_roots),self.monitor_policy.get(),self.monitor_review.get(),self.monitor_native.get()))
+        scope=self.monitor_scope.get()
+        try:p=monitor.validate_policy(monitor.Policy(tuple(self.monitor_roots) if scope=="folders" else (),self.monitor_policy.get(),self.monitor_review.get(),self.monitor_native.get(),scope=scope))
         except (OSError,ValueError) as e:messagebox.showwarning("Monitor",str(e));return
-        detail="Monitor selected folders while Guard stays open, including initial inspection of existing accessible files. No device file or hash is uploaded by Guard."
+        detail=("Monitor accessible local volumes automatically, including existing and changed files, while Guard stays open. The first sweep and revisits take time; inaccessible, network, virtual and linked paths are excluded. This does not block execution or replace OS protection." if scope=="device" else "Monitor selected personal folders while Guard stays open, including existing and changed accessible files.")+" No device file or hash is uploaded by Guard. Automatic isolation/deletion, if explicitly enabled, is limited to eligible owned files in Downloads, Desktop and Documents; other detections notify only."
         if p.confirmed=='purge':detail+="\n\nPERMANENT DELETION ENABLED: confirmed actual local-engine detections in eligible files will first be moved to quarantine, verified, then permanently deleted with no recovery. This can destroy a false-positive file. No SSD physical-erasure guarantee. Harmless EICAR tests are excluded."
         elif p.confirmed=='quarantine':detail+="\n\nConfirmed detections in eligible personal files are temporarily isolated."
         if p.isolate_review:detail+="\n\nEligible uncertain indicators will be moved to reversible quarantine for your decision. Privacy-only findings and unsafe/shared paths are not moved."
-        if not messagebox.askyesno("Enable folder protection",detail+"\n\nStart with these settings?",parent=self.root):return
+        if not messagebox.askyesno("Enable live protection",detail+"\n\nStart with these settings?",parent=self.root):return
         if p.confirmed=='purge':
             phrase=simpledialog.askstring("Permanent deletion confirmation","Type DELETE CONFIRMED to authorize irreversible automatic deletion during this monitoring session:",parent=self.root)
             if phrase!='DELETE CONFIRMED':return
-        self.monitor_running=True;self.monitor_health=None;self.monitor_started=time.monotonic();self.monitor_cancel=threading.Event();self.monitor_status.set("Starting folder protection…");self.monitor_detail.set("Waiting for stable file observations.");self.monitor_notice.set("")
+        self.monitor_running=True;self.monitor_health=None;self.monitor_started=time.monotonic();self.monitor_cancel=threading.Event();self.monitor_status.set("Starting live protection…");self.monitor_detail.set("Preparing local inspection.");self.monitor_notice.set("")
         def emit(kind,data):
             while not self.closed:
                 try:self.queue.put(("monitor",kind,data),timeout=.2);break
                 except queue.Full:
                     if self.monitor_cancel.is_set() and kind not in ('alert','stopped'):break
-        worker=monitor.FolderMonitor(p,emit,self.monitor_cancel)
+        worker=(monitor.DeviceMonitor if scope=="device" else monitor.FolderMonitor)(p,emit,self.monitor_cancel)
         self.monitor_worker=threading.Thread(target=worker.run,daemon=True);self.monitor_worker.start();self.show("Monitor")
     def stop_monitor(self):
-        if self.monitor_running:self.monitor_cancel.set();self.monitor_status.set("Stopping folder protection…")
+        if self.monitor_running:self.monitor_cancel.set();self.monitor_status.set("Stopping live protection…")
     def show_monitor_alert(self):
         ids=self.monitor_table.selection()
         if not ids:return
@@ -568,10 +576,12 @@ class GuardApp:
                 self.defender_text.set(("Windows Defender: "+("enabled" if d.get("enabled") else "not enabled")+" · real-time "+("on" if d.get("realtime") else "off")+" · definitions "+str(d.get("age_days"))+" day(s) old") if d.get("available") else "Windows Defender status unavailable")
             elif typ=="monitor":
                 kind,data=q[1:]
-                if kind=="running":self.monitor_status.set("Folder protection active · "+data['engine']);self.monitor_detail.set("Checking existing and changed files.")
+                if kind=="running":self.monitor_status.set(("Device protection active · " if data.get("scope")=="device" else "Folder protection active · ")+data['engine']);self.monitor_detail.set("Checking existing and changed files.")
                 elif kind=="status":
                     self.monitor_health=data
-                    self.monitor_detail.set(f"{data['tracked']:,} tracked · {data['scanned']:,} scanned · {data['pending']:,} awaiting inspection · {data['alerts']} alerts · {data['errors']} errors · {data['skipped']} skipped"+(f" · {data['warning']}" if data['warning'] else ""))
+                    if data.get("scope")=="device":
+                        self.monitor_detail.set(f"{data['volumes']} local volume(s) · {data['sweeps']:,} completed sweep(s) · {data['visited']:,} entries this sweep · {data['scanned']:,} files inspected · {data['alerts']} alerts · {data['errors']} errors · {data['skipped']} skipped. {data['warning']}")
+                    else:self.monitor_detail.set(f"{data['tracked']:,} tracked · {data['scanned']:,} scanned · {data['pending']:,} awaiting inspection · {data['alerts']} alerts · {data['errors']} errors · {data['skipped']} skipped"+(f" · {data['warning']}" if data['warning'] else ""))
                 elif kind=="alert":
                     self.monitor_alerts=(self.monitor_alerts+[data])[-monitor.MAX_ALERTS:];self.monitor_events+=1;self.monitor_notice.set(data['action']+". Open Monitor to review alerts.");self.state.set(f"{self.monitor_events} MONITOR ALERT(S)")
                     if self.page=="Monitor":self.show("Monitor")
@@ -580,7 +590,7 @@ class GuardApp:
                 elif kind=="notification":self.monitor_notice.set(data['detail'])
                 elif kind=="error":self.monitor_notice.set(data['detail']);self.monitor_status.set("Monitoring error")
                 elif kind=="stopped":
-                    self.monitor_running=False;self.monitor_health=None;self.monitor_status.set("Folder monitoring off");self.monitor_detail.set(f"Stopped · {data['scanned']:,} files scanned · {data['alerts']} alerts")
+                    self.monitor_running=False;self.monitor_health=None;self.monitor_status.set("Live protection off");self.monitor_detail.set(f"Stopped · {data['scanned']:,} files scanned · {data['alerts']} alerts")
                     if self.page in ("Monitor","Overview"):self.show(self.page)
             elif typ=="download_progress":
                 done,total=q[1:];self.update_progress.set(f"{format_bytes(done)} of {format_bytes(total)} · {done*100//total}%")
@@ -630,7 +640,7 @@ class GuardApp:
             if not messagebox.askyesno("Stop DNS proxy","Closing Guard will stop the local DNS proxy. Change any clients that depend on it first. Close anyway?"):return
             self.stop_web()
         if self.monitor_running:
-            if messagebox.askyesno("Stop protection","Closing Guard stops its folder monitoring. Stop now?"):self.stop_monitor();messagebox.showinfo("Guard","Monitoring is stopping. Close Guard after it stops.")
+            if messagebox.askyesno("Stop protection","Closing Guard stops live protection. Stop now?"):self.stop_monitor();messagebox.showinfo("Guard","Monitoring is stopping. Close Guard after it stops.")
             return
         if self.scan_running or self.update_running:
             if not messagebox.askyesno("Stop Guard","Stop the current operation and close Guard?"):return

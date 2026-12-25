@@ -19,8 +19,20 @@ def exercise():
             root.geometry("1250x830+0+0");root.update_idletasks();root.update()
             assert app.overview_head.cget("text")=="Live protection is off"
             assert app.overview_metrics[0].cget("text")=="—"
-            assert len(app.nav)==10
+            assert len(app.nav)==11
             assert app.overview_shield.winfo_ismapped()
+            # Real native start control with the worker replaced by a fixture.
+            # No whole-machine path is enumerated by this smoke test.
+            app.show("Monitor");root.update_idletasks();root.update()
+            assert app.monitor_scope.get()=="device" and not app.monitor_roots
+            from guard import monitor
+            with patch("guard.gui.messagebox.askyesno",return_value=True),patch("guard.gui.filedialog.askdirectory",side_effect=AssertionError("Unexpected folder picker")),patch.object(monitor,"DeviceMonitor") as worker:
+                app.begin_monitor()
+                app.monitor_worker.join(2)
+                assert worker.call_args.args[0].scope=="device" and worker.call_args.args[0].roots==()
+                worker.return_value.run.assert_called_once()
+            app.monitor_running=False;app.monitor_status.set("Live protection off")
+            app.show("Overview");root.update_idletasks();root.update()
             # No real-world scanning or protection changes: verify layout using harmless UI state only.
             app.monitor_running=True;app.monitor_status.set("Folder protection active · QA")
             app.refresh_overview();assert app.overview_head.cget("text")=="Monitoring · inspection pending"
@@ -33,6 +45,8 @@ def exercise():
             for name in app.nav:
                 app.show(name);root.update_idletasks();root.update()
                 assert app.page==name and app.body.winfo_children(),name
+            app.show("Link");app.link_input.set("http://identity@safe.example:8080");app.link_check_button.invoke();root.update()
+            assert all(x in app.link_result.get() for x in ("Destination: safe.example","before @","Plain HTTP","Non-default port")),app.link_result.get()
             app.show("Web")
             assert not app.web_auto.get()
             with patch.object(app,"refresh_web_feed") as refresh:

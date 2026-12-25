@@ -110,4 +110,109 @@ class MonitorTests(unittest.TestCase):
         if os.name=='nt':self.skipTest('symlink creation may be limited')
         m=self.mon();other=self.root/'other';other.mkdir();self.dir.rmdir();self.dir.symlink_to(other,target_is_directory=True);(other/'file').write_bytes(b'QA confirmed benign')
         self.scan_two(m);self.assertEqual(m.scanned,0);self.assertTrue((other/'file').exists())
+    def device(self,roots=None,mounts=None,confirmed='notify',scope_factory=None):
+        roots=tuple(roots or [self.root])
+        return monitor.DeviceMonitor(monitor.Policy((),confirmed,native_notifications=False,scope="device"),lambda k,d:self.events.append((k,d)),engine_factory=TestEngine,scope_factory=scope_factory or (lambda:monitor.DeviceScope(roots,frozenset(mounts or roots))))
+    def run_sweep(self,m):
+        n=m.sweeps
+        for _ in range(100):
+            m.cycle(TestEngine())
+            if m.sweeps>n:return
+        self.fail("Whole-device sweep did not complete")
+    def test_device_default_scope_and_cli(self):
+        from guard import __main__ as cli
+        self.assertEqual(monitor.validate_policy(monitor.Policy((),scope="device")).roots,())
+        with self.assertRaises(ValueError):monitor.validate_policy(monitor.Policy((self.dir,),scope="device"))
+        with patch.object(monitor,'DeviceMonitor') as worker:
+            self.assertEqual(cli.main(["monitor","--confirm"]),0)
+            self.assertEqual(worker.call_args.args[0].scope,"device")
+            self.assertEqual(worker.call_args.args[0].roots,())
+            worker.return_value.run.assert_called_once()
+        with patch.object(monitor,'FolderMonitor') as worker:
+            self.assertEqual(cli.main(["monitor",str(self.dir),"--confirm"]),0)
+            self.assertEqual(worker.call_args.args[0].scope,"folders")
+            worker.return_value.run.assert_called_once()
+    def test_device_scans_outside_personal_and_revisits_changes(self):
+        other=self.root/'Outside';other.mkdir();p=other/'fixture.dat';p.write_bytes(b'clean')
+        m=self.device()
+        try:
+            self.run_sweep(m);self.assertEqual(m.scanned,1)
+            self.run_sweep(m);self.assertEqual(m.scanned,1)
+            p.write_bytes(b'QA confirmed benign changed outside user folders')
+            self.run_sweep(m);self.assertEqual(m.scanned,2);self.assertEqual(m.alerts,1);self.assertTrue(p.exists())
+            self.assertEqual(self.events[-1][1]['scope'],'device')
+            self.assertIn('Polling',self.events[-1][1]['warning'])
+        finally:m.cleanup()
+    def test_device_sweep_resumes_past_cache_and_entry_cap(self):
+        other=self.root/'Outside';other.mkdir()
+        for i in range(15):(other/str(i)).write_bytes(b'QA confirmed benign fixture')
+        m=self.device()
+        try:
+            with patch.object(monitor,'DEVICE_CACHE',3),patch.object(monitor,'DEVICE_ENTRY_BUDGET',4),patch.object(monitor,'DEVICE_CHECK_BUDGET',2):
+                self.run_sweep(m)
+            self.assertEqual(len([d for k,d in self.events if k=='alert']),15)
+            self.assertLessEqual(len(m.cache),3);self.assertGreater(m.evictions,0)
+            self.assertTrue(all((other/str(i)).exists() for i in range(15)))
+            self.assertGreater(m.visited,15)
+        finally:m.cleanup()
+    def test_device_mount_scope_ignores_nested_network_and_private_state(self):
+        other=self.root/'OtherVolume';other.mkdir();(other/'readable').write_bytes(b'QA confirmed benign fixture')
+        forbidden=self.root/'Remote';forbidden.mkdir();(forbidden/'never').write_bytes(b'QA confirmed benign fixture')
+        self.state.mkdir(mode=0o700);(self.state/'never').write_bytes(b'QA confirmed benign fixture')
+        m=self.device([self.root,other],[self.root,other,forbidden])
+        try:
+            self.run_sweep(m)
+            self.assertEqual(m.scanned,1)
+            self.assertEqual([d['path'] for k,d in self.events if k=='alert'],[str(other/'readable')])
+            self.assertGreater(m.skipped,0)
+        finally:m.cleanup()
+    def test_device_refresh_scope_and_feed(self):
+        p=self.make(data=b'clean QA fixture');other=self.root/'ExtraVolume';other.mkdir();new=other/'extra';new.write_bytes(b'QA confirmed benign extra')
+        active=[self.root];scope=lambda:monitor.DeviceScope(tuple(active),frozenset([self.root,other]))
+        m=self.device(scope_factory=scope)
+        try:
+            self.run_sweep(m);self.assertEqual(m.scanned,1)
+            active.append(other)
+            intel.replace_source('QA','synthetic',(hashlib.sha256(p.read_bytes()).hexdigest()+'\n').encode())
+            self.run_sweep(m)
+            self.assertGreaterEqual(m.scanned,3)
+            self.assertTrue(any(k=='alert' and d['path']==str(new) for k,d in self.events))
+            self.assertTrue(any(k=='alert' and d['path']==str(p) and d['status']=='review' for k,d in self.events))
+        finally:m.cleanup()
+    def test_device_remediation_does_not_move_outside_safe_personal_paths(self):
+        p=self.root/'outside.dat';p.write_bytes(b'QA confirmed benign outside')
+        m=self.device(confirmed='purge')
+        try:
+            self.run_sweep(m);self.assertTrue(p.exists());self.assertEqual(m.alerts,1);self.assertEqual(core.quarantine_items(),[])
+        finally:m.cleanup()
+    def test_linux_mount_parser(self):
+        if os.name=='nt':self.skipTest('Linux mount paths')
+        source=r'''1 0 8:1 / / rw - ext4 /dev/sda1 rw
+2 1 0:44 / /proc rw - proc proc rw
+3 1 8:2 / /media/USB\040Disk rw - vfat /dev/sdb1 rw
+4 1 0:71 / /mnt/shared rw - cifs //host/share rw
+5 1 8:1 / /mnt/alias rw - ext4 /dev/sda1 rw
+6 1 0:22 / /tmp rw - tmpfs tmpfs rw
+7 1 0:19 / /run rw - tmpfs tmpfs rw
+8 7 8:3 / /run/media/user/Work rw - exfat /dev/sdc1 rw
+9 1 8:4 / /sys/odd rw - ext4 /dev/sdd1 rw
+'''
+        scope=monitor.linux_scope(source.splitlines())
+        self.assertEqual(set(scope.roots),{Path('/'),Path('/media/USB Disk'),Path('/tmp'),Path('/run/media/user/Work')})
+        self.assertTrue(Path('/mnt/shared') in scope.mounts)
+        self.assertTrue(Path('/mnt/alias') in scope.mounts)
+    def test_device_background_loop_cancellation(self):
+        events=[];alert=threading.Event();cancel=threading.Event()
+        target=self.root/'Outside';target.mkdir()
+        def emit(k,d):
+            events.append(k)
+            if k=='alert':alert.set()
+        with patch.object(monitor,'MIN_INTERVAL',0.05):
+            m=monitor.DeviceMonitor(monitor.Policy((),native_notifications=False,interval=.05,scope='device'),emit,cancel,engine_factory=TestEngine,scope_factory=lambda:monitor.DeviceScope((self.root,),frozenset([self.root])))
+        worker=threading.Thread(target=m.run,daemon=True);worker.start()
+        try:
+            time.sleep(.08);p=target/'new.dat';p.write_bytes(b'QA confirmed benign fixture');self.assertTrue(alert.wait(3));self.assertTrue(p.exists())
+        finally:cancel.set();worker.join(3)
+        self.assertFalse(worker.is_alive());self.assertIn('stopped',events)
+        self.assertIsNone(m.sweep)
 if __name__=='__main__':unittest.main()

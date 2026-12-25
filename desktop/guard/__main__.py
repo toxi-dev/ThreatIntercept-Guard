@@ -19,7 +19,7 @@ def main(argv=None):
     i=sub.add_parser("intel-remove");i.add_argument("name");i.add_argument("--confirm",action="store_true")
     i=sub.add_parser("intel-refresh-bazaar");i.add_argument("--yes",action="store_true")
     u=sub.add_parser("check-app-update");u.add_argument("--yes",action="store_true");u.add_argument("--download-dir",type=Path)
-    mo=sub.add_parser("monitor");mo.add_argument("folders",nargs="+");mo.add_argument("--confirmed-action",choices=("notify","quarantine","purge"),default="notify");mo.add_argument("--isolate-review",action="store_true");mo.add_argument("--no-native-notifications",action="store_true");mo.add_argument("--confirm",action="store_true");mo.add_argument("--confirm-delete",action="store_true")
+    mo=sub.add_parser("monitor");mo.add_argument("folders",nargs="*",help="Optional personal folders; omit to monitor all accessible local volumes");mo.add_argument("--confirmed-action",choices=("notify","quarantine","purge"),default="notify");mo.add_argument("--isolate-review",action="store_true");mo.add_argument("--no-native-notifications",action="store_true");mo.add_argument("--confirm",action="store_true");mo.add_argument("--confirm-delete",action="store_true")
     sub.add_parser("monitor-alerts");pu=sub.add_parser("purge");pu.add_argument("id");pu.add_argument("--confirm",action="store_true")
     a=p.parse_args(argv);cancel=threading.Event()
     try:
@@ -55,10 +55,10 @@ def main(argv=None):
             if not a.confirm:print("Explicit --confirm required. Defender existing cloud and real-time policies still apply.");return 2
             result=core.defender_custom_scan(a.path);print(json.dumps(result,ensure_ascii=True,indent=2));return 0 if result["returncode"]==0 else 2
         if a.action=="monitor":
-            if not a.confirm:print("Use --confirm to start monitoring your selected folders until Ctrl+C. No stealth service or automatic startup.");return 2
+            if not a.confirm:print("Use --confirm to start accessible-device or selected-folder monitoring until Ctrl+C. No stealth service or automatic startup.");return 2
             if a.confirmed_action=="purge" and not a.confirm_delete:print("Permanent confirmed deletion is irreversible. Use --confirm-delete only if you explicitly accept it.");return 2
-            policy=monitor.Policy(tuple(Path(x) for x in a.folders),a.confirmed_action,a.isolate_review,not a.no_native_notifications)
-            monitor.FolderMonitor(policy,lambda kind,detail:print(json.dumps({"event":kind,**detail},ensure_ascii=True),flush=True),cancel).run();return 0
+            policy=monitor.Policy(tuple(Path(x) for x in a.folders),a.confirmed_action,a.isolate_review,not a.no_native_notifications,scope="folders" if a.folders else "device")
+            (monitor.FolderMonitor if a.folders else monitor.DeviceMonitor)(policy,lambda kind,detail:print(json.dumps({"event":kind,**detail},ensure_ascii=True),flush=True),cancel).run();return 0
         if a.action=="monitor-alerts":print(json.dumps(monitor.read_alerts(),ensure_ascii=True,indent=2));return 0
         if a.action=="purge":
             if not a.confirm:print("Permanent confirmed quarantine deletion cannot be restored; explicit --confirm required.");return 2
