@@ -1,0 +1,73 @@
+name: Guard native browser web protection
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run existing deterministic browser tests
+        run: node --test browser/tests/*.test.js
+      - name: Download exact signed published Browser Guard assets
+        run: |
+          set -eu
+          mkdir -p browser/output/chrome
+          base=https://github.com/toxi-dev/ThreatIntercept-Guard/releases/download/browser-v0.1.0
+          curl -fsSL --retry 2 -o browser/output/chrome.zip "$base/ThreatIntercept-Guard-chrome-0.1.0-unpacked.zip"
+          curl -fsSL --retry 2 -o browser/output/guard.xpi "$base/ThreatIntercept-Guard-Firefox-0.1.0-signed.xpi"
+          echo "88d862a4fe8d6400275cba971d747d4088a4f41c3007a8af7df4d1bc4027cb35  browser/output/chrome.zip" | sha256sum -c
+          echo "5d6c3ccc59b309fad12b9999eebb61415a35734b811049ad027cedd2ce2d2c7b  browser/output/guard.xpi" | sha256sum -c
+          unzip -q browser/output/chrome.zip -d browser/output/chrome
+      - name: Chromium native DNR and controls
+        if: matrix.browser == 'chromium'
+        run: |
+          python3.12 -m venv "$RUNNER_TEMP/browser-qa"
+          "$RUNNER_TEMP/browser-qa/bin/pip" install --require-hashes --only-binary=:all: --no-deps -r browser/tests/browser-qa-requirements.txt
+          "$RUNNER_TEMP/browser-qa/bin/pip" check
+          "$RUNNER_TEMP/browser-qa/bin/python" -m playwright install --with-deps chromium
+          "$RUNNER_TEMP/browser-qa/bin/python" - <<'PY'
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          import os
+          with sync_playwright() as p:
+            binary=Path(p.chromium.executable_path)
+          target=Path('browser/.test-browsers/chrome-linux64')
+          target.mkdir(parents=True,exist_ok=True)
+          # Full Playwright Chromium, not Chromium's headless shell, supports MV3 extensions.
+          (target/'chrome').symlink_to(binary)
+          PY
+          "$RUNNER_TEMP/browser-qa/bin/python" browser/tests/native_chromium.py
+      - name: Firefox signed extension install and native interception
+        if: matrix.browser == 'firefox'
+        run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgtk-3-0t64 libdbus-glib-1-2 libasound2t64 libxt6t64 libnss3
+          base=https://archive.mozilla.org/pub/firefox/releases/162.0
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/firefox.tar.xz" "$base/linux-x86_64/en-US/firefox-162.0.tar.xz"
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/SHA256SUMS.mozilla" "$base/SHA256SUMS"
+          expected="$(awk '$2=="linux-x86_64/en-US/firefox-162.0.tar.xz" {print $1}' "$RUNNER_TEMP/SHA256SUMS.mozilla")"
+          test "${#expected}" = 64
+          echo "$expected  $RUNNER_TEMP/firefox.tar.xz" | sha256sum -c
+          tar -xJf "$RUNNER_TEMP/firefox.tar.xz" -C "$RUNNER_TEMP"
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/gecko.tar.gz" https://github.com/mozilla/geckodriver/releases/download/v0.37.1/geckodriver-v0.37.1-linux64.tar.gz
+          echo "e815130ea95983e162ae91843b48d3a3ce991735635fce83a647afde21e09f7e  $RUNNER_TEMP/gecko.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/gecko.tar.gz" -C "$RUNNER_TEMP"
+          printf '%s\n' '127.0.0.1 fixture-threat.example.org child.fixture-threat.example.org unrelated.example.org' | sudo tee -a /etc/hosts >/dev/null
+          FIREFOX="$RUNNER_TEMP/firefox/firefox" GECKODRIVER="$RUNNER_TEMP/geckodriver" GUARD_XPI="$PWD/browser/output/guard.xpi" python3 browser/tests/native_firefox.py
+          cp "$RUNNER_TEMP/guard-firefox-qa/"*.png browser/output/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: Guard-Browser-0.1.0-${{ matrix.browser }}-qa
+          path: browser/output/*.png
+          if-no-files-found: warn

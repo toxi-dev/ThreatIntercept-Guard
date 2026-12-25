@@ -10,8 +10,11 @@ A local-first defensive browser add-on, using the browser's declarative network 
 
 This is not yet a signed Chrome Web Store release. Do not disable browser security controls. In enterprise-managed browsers, unpacked loading may be disabled.
 
-## Firefox 133+ / Gecko-based Cyphra
-The **Firefox XPI is unsigned**. For development testing only, in Firefox desktop open `about:debugging#/runtime/this-firefox`, choose Load Temporary Add-on, and select the XPI (or extracted manifest). This disappears at restart. Use the same extension popup to opt in and confirm a successful rule update. For an ordinary permanent install and Android/Cyphra distribution, the XPI must be signed by Mozilla; no attempt is made to weaken browser extension-signature checks. Installation and actual runtime compatibility with Cyphra are pending. Its existing signed-add-on workflow should be preserved.
+## Firefox desktop 133+
+Download the Mozilla-signed XPI from [Browser Guard 0.1.0](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/browser-v0.1.0).
+Open `about:addons`, select the gear menu, choose Install Add-on From File and select the signed XPI. Confirm Firefox's installation prompt. Open the extension popup, enable protection and wait for validated domain rules.
+The XPI is signed for unlisted/self-distribution by Mozilla. Android Firefox and packaged Cyphra runtime compatibility have not yet been verified. No signature bypass or browser security weakening is required.
+The Chrome unpacked package and MIT source are at the same release page.
 
 ## What it does
 - Downloads the same public HTTPS active-domain file for every opted-in installation, every 5 minutes. The exact API URL is `https://hole.cert.pl/domains/v2/domains.txt`. No visited URL is included in updates.
