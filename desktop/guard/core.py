@@ -312,6 +312,10 @@ def inspect_file(p,engine,cancel,privacy=False,intel_db=None):
                 for source,label,updated,provenance in matches(intel_db,sha):
                     review_evidence=True
                     ev.append(f"Local indicator match: {source} | {label} | Updated {updated[:10]} | {provenance}. Review only.")
+                from .reviewed_intel import advisories
+                for detail, requires_review in advisories(intel_db,sha):
+                    review_evidence=review_evidence or requires_review
+                    ev.append(detail)
             status=result.status
             if status=="unavailable":status="hash_only"
             if status in ("no_match","hash_only") and review_evidence:status="review"

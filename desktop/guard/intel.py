@@ -112,6 +112,13 @@ def matches(db,digest):
     if db is None:return []
     return db.execute('SELECT s.name,h.label,s.updated,s.provenance FROM hashes h JOIN sources s ON h.source=s.name WHERE h.digest=? ORDER BY s.name',(digest,)).fetchall()
 
+def revision(db):
+    """A scan/monitor snapshot revision includes reviewed claims, even without feeds."""
+    if db is None:return ()
+    from . import reviewed_intel
+    return tuple(db.execute("SELECT name,source_sha256 FROM sources ORDER BY name")) + (
+        ("reviewed_intelligence_generation", reviewed_intel.generation(db)),)
+
 def parse_bazaar(data):
     if len(data)>MAX_BYTES:raise ValueError("Feed response too large")
     obj=json.loads(data)
