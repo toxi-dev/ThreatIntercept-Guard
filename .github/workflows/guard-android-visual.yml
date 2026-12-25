@@ -43,9 +43,14 @@ jobs:
           adb shell wm size 1080x2400
           adb shell wm density 440
           adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          sleep 20
+          adb shell am force-stop com.google.android.apps.nexuslauncher || true
           adb install "$RUNNER_TEMP/guard.apk"
-          adb shell am start -n org.threatintercept.guard/.MainActivity
-          sleep 3
+          adb shell am start -W -n org.threatintercept.guard/.MainActivity
+          sleep 5
           cat > /tmp/ui.py <<'PY'
           import sys,xml.etree.ElementTree as ET,subprocess,re,time
           def capture(name):
@@ -59,7 +64,13 @@ jobs:
            x1,y1,x2,y2=map(int,re.findall(r'\d+',nodes[-1].get('bounds')))
            subprocess.run(['adb','shell','input','tap',str((x1+x2)//2),str((y1+y2)//2)],check=True);time.sleep(2);return True
           def labels(root):return [e.get('text') for e in root.iter('node')]
-          root=capture('home');assert 'Live protection is off' in labels(root),labels(root)
+          for attempt in range(5):
+           root=capture('home')
+           if 'Live protection is off' in labels(root):break
+           if any(x and ('Launcher' in x or 'System UI' in x) and 'responding' in x for x in labels(root)):
+            tap(root,'Close app')
+           subprocess.run(['adb','shell','am','start','-W','-n','org.threatintercept.guard/.MainActivity'],check=True);time.sleep(5)
+          assert 'Live protection is off' in labels(root),labels(root)
           assert tap(root,'Protect')
           root=capture('protect');assert 'Protection centre' in labels(root),labels(root)
           assert 'Choose monitored folder' not in labels(root)
