@@ -386,6 +386,8 @@ def _run_session(base,session,cancel,external_emit=None):
             if time.monotonic()>=deadline:raise Busy("Guard operation busy")
             time.sleep(.15)
         guard=threading.Lock();finished=threading.Event()
+        from . import auto_updates
+        threading.Thread(target=auto_updates.worker,args=(finished,),daemon=True,name="guard-background-updates").start()
         failed=False;dirty=True;interrupted=False
         def emit(kind,data):
             nonlocal failed,dirty

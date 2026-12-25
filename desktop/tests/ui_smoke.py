@@ -23,6 +23,7 @@ def exercise():
             assert app.overview_metrics[0].cget("text")=="—"
             assert len(app.nav)==13
             assert app.overview_shield.winfo_ismapped()
+            assert not app.auto_update.enabled.get()
             # These are actual ttk controls, not mockups/canvas hitboxes.
             from tkinter import ttk
             assert isinstance(app.nav["Overview"],ttk.Button)

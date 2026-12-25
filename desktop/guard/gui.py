@@ -4,7 +4,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog, font as tkfont
 import queue, threading, json, time, os, sys, webbrowser, base64, struct, zlib
 from pathlib import Path
-from . import core, intel, monitor, background, updates, release_config, web, managed_engine, __version__
+from . import core, intel, monitor, background, updates, release_config, web, managed_engine, auto_updates, auto_update_page, __version__
 # Shared, high-contrast dark theme. Status colours are reserved for real state.
 BG="#111318";SIDEBAR="#171A20";PANEL="#1C2028";PANEL2="#2B303B";TEXT="#F2F4F8";MUTED="#ADB7C8";RED="#C92842";GREEN="#7BDBB0";AMBER="#FFC27A";BORDER="#303744"
 HERO="#222A35";HERO_BORDER="#3C4656";ACCENT_BG="#362934"
@@ -82,6 +82,7 @@ class GuardApp:
         self.nav={};self.release=None;self.install_request=None;self.staged_installer=None;self.update_status=tk.StringVar(value="Not checked yet");self.update_progress=tk.StringVar(value="");self.last_action=tk.StringVar(value="No recent update");self.engine_available=False;self.defender_available=False;self.defender_busy=False;self.defender_next=0.;self.update_kind=""
         self.monitor_running=False;self.monitor_session=None;self.monitor_phase="off";self.monitor_next=0.;self.monitor_alert_poll=0.;self.monitor_roots=[];self.monitor_scope=tk.StringVar(value="device");self.monitor_policy=tk.StringVar(value="notify");self.monitor_review=tk.BooleanVar(value=False);self.monitor_native=tk.BooleanVar(value=True);self.monitor_processes=tk.BooleanVar(value=False);self.monitor_process_status=tk.StringVar(value="Background process observation off");self.monitor_status=tk.StringVar(value="Live protection off");self.monitor_detail=tk.StringVar(value="Whole-device scope selected. Turn on monitoring to begin.");self.monitor_notice=tk.StringVar(value="");self.monitor_alerts=monitor.read_alerts();self.monitor_events=0;self.monitor_health=None;self.monitor_started=0.
         self.web_store=web.ListStore(Path.home()/".threatintercept-guard"/"web-domains.txt");self.web_proxy=None;self.web_busy=False;self.web_auto=tk.BooleanVar(value=False);self.web_next=0.;self.web_last_block=0;self.web_bell=0.;self.web_footer=tk.StringVar(value="Web DNS proxy off");self.web_status=tk.StringVar(value="Local DNS proxy off");self.web_ip=tk.StringVar();self.web_name=tk.StringVar()
+        self.auto_update=auto_update_page.Controller(self)
         self.create_shell()
         self.refresh_background(force=True)
         self.show("Overview")
@@ -822,9 +823,11 @@ class GuardApp:
         if self.update_running:ttk.Button(a,text="Stop current task",command=self.cancel.set).pack(side="left")
         tk.Label(app,textvariable=self.update_progress,bg=PANEL,fg=GREEN,font=(FONT[0],9),anchor="w").pack(fill="x")
         if self.update_running and self.update_kind=="download":self.upbar=ttk.Progressbar(app,mode="determinate",maximum=100);self.upbar.pack(fill="x",pady=(6,0))
+        self.auto_update.controls(app)
         c=self.card("Malware engine & definitions","Install or refresh the real local signature engine. Guard does not change Microsoft Defender.")
         tk.Label(c,textvariable=self.engine_text,bg=PANEL,fg=TEXT,font=(FONT[0],10),wraplength=730,justify="left",anchor="w").pack(fill="x",pady=(6,6))
         a=self.frame(c);a.pack(fill="x");ttk.Button(a,text="Set up / refresh Guard engine",style="Accent.TButton",command=self.begin_managed_setup,state="disabled" if self.update_running or self.monitor_running else "normal").pack(side="left",padx=(0,8));ttk.Button(a,text="Refresh status",command=self.probe_engine).pack(side="left",padx=(0,8))
+        self.auto_update.definition_label(c)
         ttk.Button(c,text="Update separately installed ClamAV",command=self.begin_update).pack(anchor="w",pady=(5,0))
         self.label(c,"Official ClamAV engine installs into Guard's own per-user storage. No manual folder, system service or Defender changes.",9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w",pady=(7,0))
         if os.name=="nt":
@@ -853,7 +856,7 @@ class GuardApp:
         self.release=None;self.staged_installer=None
         self.update_status.set("Checking publisher's signed release channel…");self.update_progress.set("")
         self.cancel=threading.Event();self.update_kind="check"
-        self.background_action("App update check",lambda:updates.check(self.cancel),allow_monitor=True);self.show("Updates")
+        self.background_action("App update check",lambda:auto_updates.manual_check(self.cancel),allow_monitor=True);self.show("Updates")
     def download_update(self):
         self.refresh_background(force=True)
         if self.staged_installer:
@@ -1022,6 +1025,7 @@ class GuardApp:
             elif typ=="defender_status":
                 d=q[1];self.defender_available=bool(d.get("available"));self.defender_busy=False;self.defender_next=time.monotonic()+120
                 self.defender_text.set(core.defender_status_text(d))
+            elif typ=="auto_update":self.auto_update.handle(q[1])
             elif typ=="engine_progress":self.update_progress.set(q[1])
             elif typ=="download_progress":
                 done,total=q[1:];self.update_progress.set(f"{format_bytes(done)} of {format_bytes(total)} · {done*100//total}%")
@@ -1075,7 +1079,7 @@ class GuardApp:
                 if action in ("Signature update","Malware engine setup"):self.probe_engine()
                 if action=="Defender definition update":self.refresh_defender_status()
         if self.scan_running:self.stats_update()
-        self.refresh_background();self.refresh_overview();self.refresh_web_status()
+        self.refresh_background();self.refresh_overview();self.refresh_web_status();self.auto_update.tick()
         if os.name=="nt" and time.monotonic()>=self.defender_next:self.refresh_defender_status()
         if not self.closed:self.root.after(20 if not self.queue.empty() else 100,self.drain)
     def on_close(self):
