@@ -4,7 +4,7 @@ final class ReleaseCheck {
  static final String SIGNER="9132772789c31f65229e7c6aa107b2bfb79f906326059748f492d8dfa574111a";
  static final String MANIFEST="https://raw.githubusercontent.com/toxi-dev/ThreatIntercept-Guard/main/updates/android-v1.json";
  static final String PUB="MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA7FwPLMBUpMxNCOIE7PtYUu2IIY/AP3v1YhME02cRkfxxkAzqiJT2GQQKQxnE5FLokU8QSEKlRpXhiBhXLvJxAQ2SeVOV7tUs1n06jMkEI6w+kbvnf1hF2VzNBKRdsugsHplDcKNegiHKQPjvf4k9bSETEe8YSrAQFlEO/Bb+26OylcmY0dr3l7QG7GVec++ddc2L+xW/JmoLIDISujfDgMHpYtbUVw3xLswKZzslUsQIQWfqFsEfrmDPbFUJ1dgSET38tGK6QTMoxeEovx0s+M8ORe0ggknSWqwLlIF6Cc2kNkZSgI5xJQ7YDBqpjTEw/7xxUyPVhpn/z9QeYBM7DR4Iy36CJk7l+AMu/CFiA4WNnQfNuulk2qkZZRxXlKuSoTnUmvME5ivXonz8Bb+AmjrWMdCAobKa3vWu8e0zTpntqgBw1MYYZ4BU8GEoZVHPZueqOFoTctY1MkBEZpOpYjbwvTjAcjpGnbb71q8EiuV2Y53d3g9G3LWb8Xjdc8CnAgMBAAE=";
- static final long VERSION=6;static final String PACKAGE="org.threatintercept.guard";
+ static final long VERSION=7;static final String PACKAGE="org.threatintercept.guard";
  static final class Release {final long version,size;final String name,url,hash; Release(long v,String n,String u,String h,long z){version=v;name=n;url=u;hash=h;size=z;}}
  static String hex(byte[] data){StringBuilder s=new StringBuilder();for(byte b:data)s.append(String.format(Locale.ROOT,"%02x",b&255));return s.toString();}
  static String digest(byte[] raw)throws Exception{return hex(MessageDigest.getInstance("SHA-256").digest(raw));}

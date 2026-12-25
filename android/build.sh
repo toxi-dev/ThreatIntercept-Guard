@@ -16,6 +16,6 @@ cp build/resources.apk build/unsigned-unaligned.apk
 "$BT/zipalign" -f -p 4 build/unsigned-unaligned.apk build/unsigned.apk
 : "${KEYSTORE:?Set KEYSTORE}"
 : "${KEYPASS_FILE:?Set KEYPASS_FILE}"
-"$BT/apksigner" sign --ks "$KEYSTORE" --ks-key-alias guard --ks-pass file:"$KEYPASS_FILE" --out build/ThreatIntercept-Guard-Android-0.1.5.apk build/unsigned.apk
-"$BT/apksigner" verify --verbose --print-certs build/ThreatIntercept-Guard-Android-0.1.5.apk
-"$BT/aapt2" dump badging build/ThreatIntercept-Guard-Android-0.1.5.apk | sed -n '1,17p'
+"$BT/apksigner" sign --ks "$KEYSTORE" --ks-key-alias guard --ks-pass file:"$KEYPASS_FILE" --out build/ThreatIntercept-Guard-Android-0.1.6.apk build/unsigned.apk
+"$BT/apksigner" verify --verbose --print-certs build/ThreatIntercept-Guard-Android-0.1.6.apk
+"$BT/aapt2" dump badging build/ThreatIntercept-Guard-Android-0.1.6.apk | sed -n '1,17p'

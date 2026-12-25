@@ -15,8 +15,8 @@ Keep your OS's real-time protection enabled. A clean or no-match scan is not a g
 
 ## Source and build
 
-- [Desktop source (0.3.0)](desktop/README.md), for Windows and Linux; the Windows 0.3.0 binary passed native hosted CI qualification.
-- [Android source (0.1.5)](android/README.md), native Android controls, with explicit user consent for storage access and monitoring.
+- [Desktop source (0.3.1)](desktop/README.md), for Windows and Linux; the Windows 0.3.0 binary passed native hosted CI qualification.
+- [Android source (0.1.6)](android/README.md), native Android controls, with explicit user consent for storage access and monitoring.
 - [Browser source](browser/README.md), local opt-in protection.
 
 The exact component source archives are also linked on [GitHub Releases](https://github.com/toxi-dev/ThreatIntercept-Guard/releases). See [Security](SECURITY.md) for reporting and handling concerns.

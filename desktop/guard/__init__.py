@@ -1,2 +1,2 @@
 """ThreatIntercept Guard: local-first, on-demand defensive scanning."""
-__version__ = "0.3.0"
+__version__ = "0.3.1"

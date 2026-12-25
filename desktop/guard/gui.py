@@ -5,7 +5,7 @@ from tkinter import ttk, filedialog, messagebox, simpledialog
 import queue, threading, json, time, os, sys
 from pathlib import Path
 from . import core, intel, monitor, updates, release_config, __version__
-BG="#101113";SIDEBAR="#151619";PANEL="#1B1D21";PANEL2="#27292F";TEXT="#F6F5F3";MUTED="#AEB4BE";RED="#E03144";GREEN="#85D8AC";AMBER="#F5BC6F";BORDER="#2F3239"
+BG="#0D1117";SIDEBAR="#111821";PANEL="#161D26";PANEL2="#25303E";TEXT="#F4F7FB";MUTED="#AEBBC9";RED="#E83C54";GREEN="#75DCB1";AMBER="#FFC27A";BORDER="#293544"
 FONT=("Segoe UI" if os.name=="nt" else "DejaVu Sans",10)
 ASSETS=Path(__file__).parent/"assets"
 STATUS={"detected":"Detected","review":"Review","incomplete":"Incomplete","errors":"Access error","skipped":"Skipped","hash_only":"Hash only","no_match":"No signature match"}
@@ -15,7 +15,7 @@ def format_bytes(n):
         n/=1024
 class GuardApp:
     def __init__(self,root):
-        self.root=root;root.title("ThreatIntercept Guard");root.geometry("1260x820");root.minsize(1050,760);root.configure(bg=BG)
+        self.root=root;root.title("ThreatIntercept Guard");root.geometry("1250x830");root.minsize(1050,760);root.configure(bg=BG)
         self.style=ttk.Style(root);self.style.theme_use("clam")
         self.style.configure(".",font=FONT,background=PANEL,foreground=TEXT)
         self.style.configure("TButton",padding=(13,9),background=PANEL2,foreground=TEXT,borderwidth=0,lightcolor=PANEL2,darkcolor=PANEL2,focuscolor=RED)
@@ -44,7 +44,7 @@ class GuardApp:
         return tk.Label(parent,text=text,font=(FONT[0],size,"bold" if bold else "normal"),fg=fg,bg=bg,anchor="w",**kw)
     def frame(self,parent,bg=PANEL,**kw):return tk.Frame(parent,bg=bg,**kw)
     def create_shell(self):
-        self.sidebar=self.frame(self.root,SIDEBAR,width=212);self.sidebar.pack(side="left",fill="y");self.sidebar.pack_propagate(False)
+        self.sidebar=self.frame(self.root,SIDEBAR,width=224);self.sidebar.pack(side="left",fill="y");self.sidebar.pack_propagate(False)
         brand=self.frame(self.sidebar,SIDEBAR);brand.pack(fill="x",padx=20,pady=(28,25))
         try:
             self.icon=tk.PhotoImage(file=ASSETS/"guard-icon.png")
@@ -60,7 +60,7 @@ class GuardApp:
         for heading,items in (("PROTECTION",("Overview","Monitor","Scan","Results","Quarantine")),("INTELLIGENCE",("Updates","Privacy","History","Settings"))):
             self.label(self.sidebar,heading,8,MUTED,SIDEBAR,True).pack(anchor="w",padx=22,pady=(18,7))
             for title in items:
-                b=tk.Button(self.sidebar,text=title,bg=SIDEBAR,fg=MUTED,activebackground=PANEL2,activeforeground=TEXT,relief="flat",bd=0,anchor="w",padx=20,pady=9,font=(FONT[0],11),command=lambda t=title:self.show(t),cursor="hand2")
+                b=tk.Button(self.sidebar,text={"Overview":"Overview","Monitor":"Live protection","Scan":"Device scan","Results":"Threat findings","Quarantine":"Quarantine","Updates":"Updates","Privacy":"Privacy","History":"Activity","Settings":"Settings"}[title],bg=SIDEBAR,fg=MUTED,activebackground=PANEL2,activeforeground=TEXT,relief="flat",bd=0,anchor="w",padx=20,pady=9,font=(FONT[0],11),command=lambda t=title:self.show(t),cursor="hand2")
                 b.pack(fill="x",padx=10,pady=1);self.nav[title]=b
         foot=self.frame(self.sidebar,SIDEBAR);foot.pack(side="bottom",fill="x",padx=22,pady=25)
         self.label(foot,"LOCAL-FIRST",8,GREEN,SIDEBAR,True).pack(anchor="w")
@@ -68,13 +68,13 @@ class GuardApp:
         self.label(foot,f"Version {__version__}",8,MUTED,SIDEBAR).pack(anchor="w",pady=(5,0))
         self.main=self.frame(self.root,BG);self.main.pack(side="left",fill="both",expand=True)
         self.top=self.frame(self.main,BG);self.top.pack(fill="x",padx=30,pady=(26,16))
-        self.header=self.label(self.top,"",26,TEXT,BG,True);self.header.pack(side="left")
+        self.header=self.label(self.top,"",27,TEXT,BG,True);self.header.pack(side="left")
         tk.Label(self.top,textvariable=self.state,bg=PANEL2,fg=TEXT,padx=12,pady=8,font=(FONT[0],9,"bold")).pack(side="right")
         self.body=self.frame(self.main,BG);self.body.pack(fill="both",expand=True,padx=30,pady=(0,24))
         self.footer=self.frame(self.main,SIDEBAR);self.footer.pack(side="bottom",fill="x")
         tk.Label(self.footer,textvariable=self.engine_text,bg=SIDEBAR,fg=MUTED,font=(FONT[0],9),anchor="w",padx=16,pady=8).pack(fill="x")
     def show(self,page):
-        self.page=page;self.header.configure(text=page)
+        self.page=page;self.header.configure(text={"Overview":"Security centre","Monitor":"Live protection","Scan":"Scan centre","Results":"Threat findings","History":"Activity"}.get(page,page))
         for k,b in self.nav.items():b.configure(bg=PANEL2 if k==page else SIDEBAR,fg=TEXT if k==page else MUTED,font=(FONT[0],11,"bold" if k==page else "normal"))
         for child in self.body.winfo_children():child.destroy()
         getattr(self,"page_"+page.lower())()
@@ -85,37 +85,77 @@ class GuardApp:
         if subtitle:self.label(inner,subtitle,10,MUTED,PANEL,False,wraplength=730,justify="left").pack(anchor="w",pady=(8,0))
         return inner
     def page_overview(self):
-        hero=self.frame(self.body,"#181A1D",highlightbackground=BORDER,highlightthickness=1);hero.pack(fill="x",pady=(0,18))
-        stripe=self.frame(hero,RED,width=5);stripe.pack(side="left",fill="y")
-        left=self.frame(hero,"#181A1D");left.pack(side="left",fill="both",expand=True,padx=25,pady=22)
-        self.label(left,"THREATINTERCEPT / PROTECTION CENTER",8,RED,"#181A1D",True).pack(anchor="w")
-        self.label(left,"Know what's on your device.",25,TEXT,"#181A1D",True).pack(anchor="w",pady=(11,6))
-        self.label(left,"Inspect files with local malware engines and threat intelligence.\nEvery finding includes the evidence behind it.",11,MUTED,"#181A1D",justify="left").pack(anchor="w",pady=(0,17))
-        buttons=self.frame(left,"#181A1D");buttons.pack(anchor="w")
-        ttk.Button(buttons,text="Quick scan",style="Accent.TButton",command=lambda:self.start("quick")).pack(side="left",padx=(0,9))
-        ttk.Button(buttons,text="Scan options",command=lambda:self.show("Scan")).pack(side="left",padx=(0,8));ttk.Button(buttons,text="Folder protection",command=lambda:self.show("Monitor")).pack(side="left")
-        right=self.frame(hero,"#181A1D");right.pack(side="right",padx=(6,30),pady=24)
-        try:
-            self.hero_icon=self.icon.subsample(max(1,self.icon.width()//125));tk.Label(right,image=self.hero_icon,bg="#181A1D").pack()
-        except (AttributeError,tk.TclError):pass
-        self.label(right,"MONITORING" if self.monitor_running else "ON-DEMAND",9,GREEN if self.monitor_running else MUTED,"#181A1D",True).pack(pady=(8,0))
-        summary=self.last_summary or (core.read_history()[-1] if core.read_history() else None)
-        counts=summary["counts"] if summary else core.summary_counter()
-        row=self.frame(self.body,BG);row.pack(fill="x",pady=(0,18))
-        for idx,(label,val,color,desc) in enumerate((("FILES INSPECTED",counts["files"],TEXT,"Last recorded scan"),("DETECTIONS",counts["detected"],RED,"Confirmed engine signals"),("NEEDS ATTENTION",counts["review"]+counts["incomplete"]+counts["errors"],AMBER,"Review and access warnings"))):
-            f=self.frame(row,PANEL,highlightbackground=BORDER,highlightthickness=1);f.pack(side="left",expand=True,fill="both",padx=(0,10 if idx<2 else 0))
-            self.label(f,label,9,MUTED,PANEL,True).pack(anchor="w",padx=17,pady=(14,4))
-            self.label(f,f"{val:,}",27,color,PANEL,True).pack(anchor="w",padx=17)
-            self.label(f,desc,9,MUTED,PANEL).pack(anchor="w",padx=17,pady=(5,13))
-        c=self.card("Protection status")
-        tk.Label(c,textvariable=self.engine_text,bg=PANEL,fg=TEXT,font=(FONT[0],10),wraplength=690,justify="left",anchor="w").pack(fill="x",pady=(8,4))
-        if os.name=="nt":tk.Label(c,textvariable=self.defender_text,bg=PANEL,fg=TEXT,font=(FONT[0],10),anchor="w",wraplength=690,justify="left").pack(fill="x",pady=(4,4))
+        # Actual state, not a fictional risk score. Scans are on demand and monitoring has limited coverage.
+        hero_bg="#18232D"
+        hero=self.frame(self.body,hero_bg,highlightbackground="#324353",highlightthickness=1);hero.pack(fill="x",pady=(0,16))
+        left=self.frame(hero,hero_bg);left.pack(side="left",fill="both",expand=True,padx=24,pady=20)
+        self.label(left,"DEVICE PROTECTION",9,MUTED,hero_bg,True).pack(anchor="w")
+        self.overview_head=self.label(left,"",24,AMBER,hero_bg,True,wraplength=605,justify="left");self.overview_head.pack(anchor="w",pady=(8,5))
+        self.overview_sub=self.label(left,"",10,MUTED,hero_bg,wraplength=600,justify="left");self.overview_sub.pack(anchor="w",pady=(0,13))
+        buttons=self.frame(left,hero_bg);buttons.pack(anchor="w")
+        ttk.Button(buttons,text="Quick scan",style="Accent.TButton",command=lambda:self.start("quick")).pack(side="left",padx=(0,8))
+        ttk.Button(buttons,text="Full / custom scan",command=lambda:self.show("Scan")).pack(side="left",padx=(0,8))
+        ttk.Button(buttons,text="Manage protection",command=lambda:self.show("Monitor")).pack(side="left")
+        right=self.frame(hero,hero_bg);right.pack(side="right",padx=(0,24),pady=16)
+        # Native canvas graphic, drawn at screen resolution; honest status colour.
+        self.overview_shield=tk.Canvas(right,width=116,height=116,bg=hero_bg,highlightthickness=0)
+        self.overview_shield.pack()
+        self.overview_paint=None;self.refresh_overview()
+        summary=self.last_summary
+        if not summary:
+            try:history=core.read_history();summary=history[-1] if history else None
+            except (OSError,ValueError):summary=None
+        counts=self.counts if self.scan_running else summary["counts"] if summary else core.summary_counter()
+        self.label(self.body,"CURRENT SCAN" if self.scan_running else "LAST RECORDED SCAN" if summary else "NO RECORDED SCAN",9,MUTED,BG,True).pack(anchor="w",pady=(0,7))
+        row=self.frame(self.body,BG);row.pack(fill="x",pady=(0,16))
+        self.overview_metrics=[]
+        metrics=(("Files inspected",counts["files"],TEXT,"Files read"),("Detections",counts["detected"],RED,"Engine signals"),("Review / incomplete",counts["review"]+counts["incomplete"]+counts["errors"],AMBER,"Needs review"))
+        for idx,(label,val,color,desc) in enumerate(metrics):
+            f=self.frame(row,PANEL,highlightbackground=BORDER,highlightthickness=1);f.grid(row=0,column=idx,sticky="nsew",padx=(0,10 if idx<2 else 0))
+            row.grid_columnconfigure(idx,weight=1,uniform="overview-stat")
+            self.label(f,label,10,MUTED,PANEL,True).pack(anchor="w",padx=15,pady=(11,3))
+            metric=self.label(f,f"{val:,}" if summary or self.scan_running else "—",25,color,PANEL,True);metric.pack(anchor="w",padx=15);self.overview_metrics.append(metric)
+            self.label(f,desc,9,MUTED,PANEL).pack(anchor="w",padx=15,pady=(3,11))
+        modules=self.frame(self.body,BG);modules.pack(fill="both",expand=True)
+        for col in (0,1):modules.grid_columnconfigure(col,weight=1,uniform="overview-modules")
+        def module(col,row,title,variable,explanation,action,destination):
+            f=self.frame(modules,PANEL,highlightbackground=BORDER,highlightthickness=1);f.grid(row=row,column=col,sticky="nsew",padx=(0,5) if col==0 else (5,0),pady=(0,10))
+            self.label(f,title,12,TEXT,PANEL,True).pack(anchor="w",padx=15,pady=(12,4))
+            tk.Label(f,textvariable=variable,bg=PANEL,fg=MUTED,font=(FONT[0],9),anchor="w",justify="left",wraplength=330).pack(fill="x",padx=15)
+            self.label(f,explanation,9,MUTED,PANEL,wraplength=330,justify="left").pack(anchor="w",padx=15,pady=(3,7))
+            ttk.Button(f,text=action,command=lambda:self.show(destination)).pack(anchor="w",padx=15,pady=(0,10))
+            return f
+        module(0,0,"Malware engine",self.engine_text,"Local scanning; OS protection remains separate.","Manage engines","Updates")
+        module(1,0,"Live folder protection",self.monitor_status,"Monitor explicitly selected personal folders.","Open protection","Monitor")
+        self.overview_incidents=tk.StringVar(value=f"{len(self.monitor_alerts):,} retained monitoring alerts")
+        module(0,1,"Threats & quarantine",self.overview_incidents,"Inspect findings before taking action.","Review findings","Results")
         try:rows=intel.sources();total=sum(i['count'] for i in rows);feed=f"{len(rows)} local sources · {total:,} SHA-256 indicators"
-        except Exception:feed="Local indicator database unavailable"
-        self.label(c,feed,10,MUTED,PANEL).pack(anchor="w",pady=3)
-        tk.Label(c,textvariable=self.monitor_status,bg=PANEL,fg=GREEN if self.monitor_running else MUTED,font=(FONT[0],10),anchor="w").pack(fill="x",pady=3)
-        self.label(c,"No-match results are not a guarantee of safety. Keep device real-time protection enabled.",9,MUTED,PANEL,wraplength=720,justify="left").pack(anchor="w",pady=(9,0))
-        actions=self.frame(c);actions.pack(anchor="w",pady=(12,0));ttk.Button(actions,text="Open update center",command=lambda:self.show("Updates")).pack(side="left",padx=(0,8));ttk.Button(actions,text="Review scan results",command=lambda:self.show("Results")).pack(side="left")
+        except Exception:feed="Local indicators unavailable"
+        self.overview_feed=tk.StringVar(value=feed)
+        module(1,1,"Threat intelligence",self.overview_feed,"Review definitions and verified app updates.","Update centre","Updates")
+        if os.name=="nt":
+            tk.Label(self.body,textvariable=self.defender_text,bg=BG,fg=MUTED,font=(FONT[0],9),anchor="w",wraplength=800,justify="left").pack(fill="x",pady=(0,3))
+        self.label(self.body,"No-match results do not guarantee safety. Guard does not upload inspected data.",9,MUTED,BG,wraplength=780,justify="left").pack(anchor="w")
+    def refresh_overview(self):
+        if self.page!="Overview" or not hasattr(self,"overview_head") or not self.overview_head.winfo_exists():return
+        status=self.monitor_status.get()
+        active=self.monitor_running and status.startswith("Folder protection active")
+        if self.scan_running:title="Scanning your device";detail="Local inspection in progress. You can follow activity in Scan centre.";color=TEXT
+        elif active:title="Folder protection active";detail=self.monitor_detail.get();color=GREEN
+        elif self.monitor_running:title="Protection is starting or interrupted";detail=status;color=AMBER
+        else:title="Live protection is off";detail="Run an on-demand scan or enable continuous monitoring for selected folders.";color=AMBER
+        self.overview_head.configure(text=title,fg=color);self.overview_sub.configure(text=detail)
+        c=self.overview_shield
+        if self.overview_paint!=color or self.overview_paint_state!=(active,self.scan_running):
+            self.overview_paint=color;self.overview_paint_state=(active,self.scan_running);c.delete("all");c.create_oval(5,5,111,111,outline="#344859",width=2);c.create_oval(14,14,102,102,outline="#293B4B")
+            c.create_polygon(58,22,88,35,88,58,80,76,58,91,36,76,28,58,28,35,fill="#1B2A35",outline=color,width=3)
+            if active:c.create_line(44,57,54,67,73,46,fill=color,width=4,capstyle="round",joinstyle="round")
+            elif self.scan_running:c.create_oval(48,48,68,68,outline=color,width=3);c.create_line(65,65,75,75,fill=color,width=3)
+            else:c.create_line(58,42,58,62,fill=color,width=4,capstyle="round");c.create_oval(56,70,60,74,fill=color,outline=color)
+        if hasattr(self,"overview_incidents"):self.overview_incidents.set(f"{len(self.monitor_alerts):,} retained monitoring alerts")
+        if self.scan_running and hasattr(self,"overview_metrics"):
+            for widget,num in zip(self.overview_metrics,(self.counts["files"],self.counts["detected"],self.counts["review"]+self.counts["incomplete"]+self.counts["errors"])):
+                if widget.winfo_exists():widget.configure(text=f"{num:,}")
     def page_monitor(self):
         c=self.card("Continuous folder protection")
         tk.Label(c,textvariable=self.monitor_status,bg=PANEL,fg=GREEN if self.monitor_running else MUTED,font=(FONT[0],14,"bold"),anchor="w").pack(fill="x",pady=(8,4))
@@ -496,6 +536,7 @@ class GuardApp:
                 if action=="Signature update":self.probe_engine()
                 if action=="Defender definition update":threading.Thread(target=lambda:self.queue.put(("defender_status",core.defender_status())),daemon=True).start()
         if self.scan_running:self.stats_update()
+        self.refresh_overview()
         if not self.closed:self.root.after(100,self.drain)
     def on_close(self):
         if self.monitor_running:
