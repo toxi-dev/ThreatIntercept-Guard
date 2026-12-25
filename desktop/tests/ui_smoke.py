@@ -52,6 +52,33 @@ def exercise():
             with patch.object(app,"refresh_web_feed") as refresh:
                 app.web_auto.set(True);app.toggle_web_auto();app.refresh_web_status();refresh.assert_called_once()
                 app.web_auto.set(False);app.toggle_web_auto()
+            # A populated alert arriving while the user is reviewing another alert
+            # must not reset the page or change the selected review target.
+            app.monitor_alerts=[{"time":"qa-old","status":"review","path":"local-demo-A","action":"Notification only"}]
+            app.show("Monitor");root.update_idletasks();root.update()
+            app.monitor_table.selection_set("0")
+            app.monitor_alerts.append({"time":"qa-new","status":"review","path":"local-demo-B","action":"Notification only"})
+            app.refresh_monitor_alerts()
+            assert app.monitor_table.selection()==("1",)
+            assert app.monitor_visible[1]["path"]=="local-demo-A"
+            # Narrow-window scrolling must expose the bottom of every page.
+            root.geometry("860x580+0+0")
+            for name in app.nav:
+                app.show(name);root.update_idletasks();root.update()
+                app.canvas.yview_moveto(1);root.update_idletasks();root.update()
+                assert app.canvas.yview()[1]>=0.999, (name,app.canvas.yview())
+                assert app.nav["Settings"].winfo_ismapped()
+            app.show("Updates");root.update_idletasks();root.update()
+            assert app.canvas.yview()[0]==0 and app.canvas.yview()[1]<1
+            if os.environ.get("GUARD_UI_SCREENSHOT"):
+                image=Path(os.environ["GUARD_UI_SCREENSHOT"])
+                subprocess.run(["import","-window","root",str(image.with_name(image.stem+"-compact"+image.suffix))],check=True)
+            # Progress bar animation can continue without resetting on each queue drain.
+            app.show("Scan");app.scan_running=True
+            app.sync_progress();assert app._bar_running
+            app.sync_progress();assert app._bar_running
+            app.scan_running=False;app.sync_progress();assert not app._bar_running
+            root.geometry("1250x830+0+0")
             app.show("Overview");root.update_idletasks();root.update()
             if os.environ.get("GUARD_UI_SCREENSHOT"):
                 subprocess.run(["import","-window","root",os.environ["GUARD_UI_SCREENSHOT"]],check=True)
