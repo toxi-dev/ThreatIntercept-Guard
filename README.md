@@ -6,8 +6,8 @@ An independent ToxiTech Network project for local-first malware inspection and d
 
 | Platform | Latest verified release | Scope |
 | --- | --- | --- |
-| Windows x64 | [0.3.0](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/v0.3.0) | Native scanner, local engine integration, opt-in folder monitoring and signed application updates. Hosted Windows native qualification passed; not Authenticode-signed. |
-| Linux x64 | [0.3.0](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/v0.3.0) | Native scanner, privacy review and opt-in monitored folders while the app remains open. Portable source is available for systems not compatible with the native binary. |
+| Windows x64 | [0.3.1](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/v0.3.1) | Native scanner, local engine integration, opt-in folder monitoring and signed application updates. Hosted Windows native qualification passed; not Authenticode-signed. |
+| Linux x64 | [0.3.1](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/v0.3.1) | Native scanner, privacy review and opt-in monitored folders while the app remains open. Portable source is available for systems not compatible with the native binary. |
 | Android | [0.1.6](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/android-v0.1.6) | Quick/full/custom inspection of readable APKs and shared files, optional selected-folder monitoring and recoverable quarantine. Android-private and system files remain inaccessible. |
 | Browser Guard | [0.2.0 release](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/v0.2.0) | Local browser blocking with opt-in public malicious-domain warning lists. Firefox permanent installation requires Mozilla signing. |
 
@@ -15,7 +15,7 @@ Keep your OS's real-time protection enabled. A clean or no-match scan is not a g
 
 ## Source and build
 
-- [Desktop source (0.3.1)](desktop/README.md), for Windows and Linux; the Windows 0.3.0 binary passed native hosted CI qualification.
+- [Desktop source (0.3.1)](desktop/README.md), for Windows and Linux; the Windows 0.3.1 binary passed native hosted CI qualification.
 - [Android source (0.1.6)](android/README.md), native Android controls, with explicit user consent for storage access and monitoring.
 - [Browser source](browser/README.md), local opt-in protection.
 
