@@ -1,13 +1,13 @@
 """Desktop GUI. All controls invoke the same audited scanner engine."""
 from __future__ import annotations
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox, simpledialog
-import queue, threading, json, time, os, sys, webbrowser
+from tkinter import ttk, filedialog, messagebox, simpledialog, font as tkfont
+import queue, threading, json, time, os, sys, webbrowser, base64, struct, zlib
 from pathlib import Path
 from . import core, intel, monitor, background, updates, release_config, web, managed_engine, __version__
 # Shared, high-contrast dark theme. Status colours are reserved for real state.
-BG="#101216";SIDEBAR="#16191E";PANEL="#1B1F25";PANEL2="#292F37";TEXT="#F4F5F7";MUTED="#B3BCC8";RED="#DA3451";GREEN="#79D5AF";AMBER="#F2B876";BORDER="#303640"
-HERO="#20262D";HERO_BORDER="#3A4652";ACCENT_BG="#30232B"
+BG="#111318";SIDEBAR="#171A20";PANEL="#1C2028";PANEL2="#2B303B";TEXT="#F2F4F8";MUTED="#ADB7C8";RED="#C92842";GREEN="#7BDBB0";AMBER="#FFC27A";BORDER="#303744"
+HERO="#222A35";HERO_BORDER="#3C4656";ACCENT_BG="#362934"
 FONT=("Segoe UI" if os.name=="nt" else "DejaVu Sans",10)
 ASSETS=Path(__file__).parent/"assets"
 STATUS={"detected":"Detected","review":"Review","incomplete":"Incomplete","errors":"Access error","skipped":"Skipped","hash_only":"Hash only","no_match":"No signature match"}
@@ -15,6 +15,37 @@ def format_bytes(n):
     for unit in ("B","KiB","MiB","GiB","TiB"):
         if n<1024 or unit=="TiB":return f"{n:.1f} {unit}"
         n/=1024
+def rounded_png(size,radius,fill,stroke=None):
+    """Antialiased nine-slice artwork for real native ttk controls.
+
+    Generated in memory from the local palette; no fonts, webview or external
+    assets are needed to draw the rounded surfaces and keyboard focus rings.
+    """
+    def rgb(value):return tuple(bytes.fromhex(value.lstrip("#")))
+    outer=rgb(stroke or fill);inside=rgb(fill)
+    def contains(x,y,inset):
+        r=max(0,radius-inset)
+        lo=inset+r;hi=size-inset-r
+        dx=x-min(hi,max(lo,x));dy=y-min(hi,max(lo,y))
+        return inset<=x<=size-inset and inset<=y<=size-inset and dx*dx+dy*dy<=r*r
+    pixels=bytearray()
+    for y in range(size):
+        pixels.append(0)
+        for x in range(size):
+            total=red=green=blue=0
+            for ox,oy in ((.125,.125),(.375,.125),(.625,.125),(.875,.125),
+                          (.125,.375),(.375,.375),(.625,.375),(.875,.375),
+                          (.125,.625),(.375,.625),(.625,.625),(.875,.625),
+                          (.125,.875),(.375,.875),(.625,.875),(.875,.875)):
+                if not contains(x+ox,y+oy,0):continue
+                total+=1
+                color=inside if not stroke or contains(x+ox,y+oy,1.3) else outer
+                red+=color[0];green+=color[1];blue+=color[2]
+            pixels.extend((red//total,green//total,blue//total,round(total*255/16)) if total else (0,0,0,0))
+    def chunk(tag,data):
+        return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data)&0xffffffff)
+    return b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",size,size,8,6,0,0,0))+chunk(b"IDAT",zlib.compress(pixels))+chunk(b"IEND",b"")
+
 class GuardApp:
     def __init__(self,root):
         self.root=root;root.title("ThreatIntercept Guard")
@@ -22,21 +53,27 @@ class GuardApp:
         width=max(860,min(1250,root.winfo_screenwidth()-80))
         height=max(580,min(830,root.winfo_screenheight()-100))
         root.geometry(f"{width}x{height}");root.minsize(860,580);root.configure(bg=BG)
+        global FONT
+        available=set(tkfont.families(root))
+        preferred=("Segoe UI Variable","Segoe UI") if os.name=="nt" else ("Inter","Noto Sans","Ubuntu","Liberation Sans","DejaVu Sans")
+        FONT=(next((name for name in preferred if name in available),FONT[0]),10)
         self.style=ttk.Style(root);self.style.theme_use("clam")
         self.style.configure(".",font=FONT,background=PANEL,foreground=TEXT)
         self.style.configure("TButton",padding=(13,9),background=PANEL2,foreground=TEXT,borderwidth=1,bordercolor=BORDER,lightcolor=PANEL2,darkcolor=PANEL2,focuscolor=MUTED)
         self.style.map("TButton",background=[("active","#39414C"),("disabled","#25282E")],foreground=[("disabled","#838B97")],bordercolor=[("focus",MUTED)])
         self.style.configure("Accent.TButton",background=RED,foreground="white",font=(FONT[0],10,"bold"),lightcolor=RED,darkcolor=RED,bordercolor=RED)
         self.style.map("Accent.TButton",background=[("disabled","#4A3038"),("active","#EB415E")],foreground=[("disabled","#A89BA2")],bordercolor=[("focus","#FFD1D8")])
-        self.style.configure("Treeview",rowheight=36,background=PANEL,fieldbackground=PANEL,foreground=TEXT,borderwidth=1,bordercolor=BORDER)
-        self.style.configure("Treeview.Heading",background=PANEL2,foreground=MUTED,padding=(10,9),font=(FONT[0],9,"bold"),borderwidth=0)
+        self.style.configure("Treeview",rowheight=38,background=PANEL,fieldbackground=PANEL,foreground=TEXT,borderwidth=0,bordercolor=PANEL)
+        self.style.configure("Treeview.Heading",background=SIDEBAR,foreground=MUTED,padding=(10,10),font=(FONT[0],9,"bold"),borderwidth=0)
         self.style.map("Treeview",background=[("selected","#52313E")],foreground=[("selected","white")])
         self.style.configure("Horizontal.TProgressbar",background=RED,troughcolor=PANEL2,borderwidth=0,lightcolor=RED,darkcolor=RED,thickness=7)
         self.style.configure("TCheckbutton",background=PANEL,foreground=TEXT,padding=(1,3))
         self.style.map("TCheckbutton",background=[("active",PANEL)],foreground=[("disabled","#858C98"),("active",TEXT)])
         self.style.configure("TEntry",fieldbackground=BG,foreground=TEXT,insertcolor=TEXT,bordercolor=BORDER,lightcolor=BG,darkcolor=BG,padding=10)
         self.style.map("TEntry",bordercolor=[("focus",RED)])
-        self.style.configure("Vertical.TScrollbar",background=PANEL2,troughcolor=BG,bordercolor=BG,arrowcolor=MUTED,lightcolor=PANEL2,darkcolor=PANEL2)
+        self.style.configure("Vertical.TScrollbar",background=PANEL2,troughcolor=BG,bordercolor=BG,arrowcolor=MUTED,lightcolor=PANEL2,darkcolor=PANEL2,arrowsize=10)
+        self.style.configure("Horizontal.TScrollbar",background=PANEL2,troughcolor=BG,bordercolor=BG,arrowcolor=MUTED,lightcolor=PANEL2,darkcolor=PANEL2,arrowsize=10)
+        self.setup_surfaces()
         self._bar_running=False;self._layout_job=None;self._resize_job=None;self._page_reset=False
         self.mode=tk.StringVar(value="quick");self.privacy=tk.BooleanVar(value=True);self.history_enabled=tk.BooleanVar(value=True)
         self.engine=core.Engine();self.engine_text=tk.StringVar(value="Checking local malware engine…");self.defender_text=tk.StringVar(value="Checking Windows Defender status…" if os.name=="nt" else "Windows Defender is Windows-only");self.state=tk.StringVar(value="Ready")
@@ -60,6 +97,42 @@ class GuardApp:
             status=core.defender_status()
             if not self.closed:self.queue.put(("defender_status",status))
         threading.Thread(target=read_status,daemon=True).start()
+    def setup_surfaces(self):
+        # Rounded nine-slice native ttk widgets keep the existing command,
+        # keyboard, disabled and focus semantics. Never substitute drawn
+        # hit boxes for real buttons.
+        self._surface_images=[]
+        def artwork(fill,stroke=None,radius=10):
+            # A large enough centre patch for arbitrary stretch sizes.
+            size=2*radius+6
+            im=tk.PhotoImage(master=self.root,data=base64.b64encode(rounded_png(size,radius,fill,stroke)))
+            self._surface_images.append(im);return im
+        def button_style(style,normal,active,pressed,disabled,fg=TEXT,focus="#A6B4C9",radius=9,padding=(15,10),bold=False,anchor="center"):
+            name="Guard."+style.replace(".","_")+".border"
+            states=(("disabled",artwork(disabled,radius=radius)),("focus",artwork(normal,focus,radius)),
+                    ("pressed",artwork(pressed,radius=radius)),("active",artwork(active,radius=radius)))
+            self.style.element_create(name,"image",artwork(normal,radius=radius),*states,border=radius+1,sticky="nsew")
+            self.style.layout(style,[(name,{"sticky":"nsew","children":[("Button.padding",{"sticky":"nsew","children":[("Button.label",{"sticky":"nsew"})]})]})])
+            self.style.configure(style,background=normal,foreground=fg,padding=padding,font=(FONT[0],10,"bold" if bold else "normal"),anchor=anchor)
+            self.style.map(style,foreground=[("disabled","#858A96"),("!disabled",fg)])
+        button_style("TButton",PANEL2,"#353D4A","#242933","#252A33")
+        button_style("Accent.TButton",RED,"#E13751","#A91F38","#49303C",fg="#FFFFFF",focus="#FFD6DE",bold=True)
+        button_style("Nav.TButton",SIDEBAR,"#262D38","#242933",SIDEBAR,padding=(11,6),anchor="w")
+        button_style("Selected.Nav.TButton",ACCENT_BG,"#43313F","#392B37",ACCENT_BG,padding=(11,6),bold=True,anchor="w",focus="#FFD6DE")
+        self.style.configure("Nav.TButton",foreground=MUTED)
+        self.style.map("Nav.TButton",foreground=[("disabled","#858A96"),("active",TEXT),("!active",MUTED)])
+        for style,color in (("Surface.TFrame",PANEL),("Hero.TFrame",HERO)):
+            name="Guard."+style.replace(".","_")+".surface"
+            radius=17
+            self.style.element_create(name,"image",artwork(color,radius=radius),border=radius+1,sticky="nsew")
+            self.style.layout(style,[(name,{"sticky":"nsew"})])
+            self.style.configure(style,background=BG)
+    def surface(self,parent,hero=False,padx=22,pady=18):
+        outer=ttk.Frame(parent,style="Hero.TFrame" if hero else "Surface.TFrame")
+        outer.pack(fill="x",pady=(0,13))
+        inner=self.frame(outer,HERO if hero else PANEL)
+        inner.pack(fill="x",expand=True,padx=padx,pady=pady)
+        return inner
     def label(self,parent,text="",size=10,fg=TEXT,bg=PANEL,bold=False,**kw):
         return tk.Label(parent,text=text,font=(FONT[0],size,"bold" if bold else "normal"),fg=fg,bg=bg,anchor="w",**kw)
     def frame(self,parent,bg=PANEL,**kw):return tk.Frame(parent,bg=bg,**kw)
@@ -88,7 +161,7 @@ class GuardApp:
                     icon.put(color,to=(px,py,px+1,py+1))
         return icon
     def create_shell(self):
-        self.sidebar=self.frame(self.root,SIDEBAR,width=214);self.sidebar.pack(side="left",fill="y");self.sidebar.pack_propagate(False)
+        self.sidebar=self.frame(self.root,SIDEBAR,width=220);self.sidebar.pack(side="left",fill="y");self.sidebar.pack_propagate(False)
         brand=self.frame(self.sidebar,SIDEBAR);brand.pack(fill="x",padx=17,pady=(20,15))
         try:
             self.icon=tk.PhotoImage(file=ASSETS/"guard-icon.png")
@@ -98,13 +171,13 @@ class GuardApp:
             if os.name=="nt" and (ASSETS/"guard.ico").exists():self.root.iconbitmap(str(ASSETS/"guard.ico"))
         except (tk.TclError,OSError):pass
         names=self.frame(brand,SIDEBAR);names.pack(side="left",fill="x",expand=True)
-        self.label(names,"THREATINTERCEPT",8,RED,SIDEBAR,True).pack(anchor="w")
+        self.label(names,"THREATINTERCEPT",8,MUTED,SIDEBAR,True).pack(anchor="w")
         self.label(names,"Guard",19,TEXT,SIDEBAR,True).pack(anchor="w")
         self.frame(self.sidebar,BORDER,height=1).pack(fill="x",padx=16)
         foot=self.frame(self.sidebar,SIDEBAR);foot.pack(side="bottom",fill="x",padx=18,pady=(8,14))
         self.frame(foot,BORDER,height=1).pack(fill="x",pady=(0,10))
-        self.label(foot,"●  Private by design",9,GREEN,SIDEBAR,True).pack(anchor="w")
-        self.label(foot,f"Version {__version__}",8,MUTED,SIDEBAR).pack(anchor="w",pady=(4,0))
+        self.label(foot,"Private by design",10,TEXT,SIDEBAR,True).pack(anchor="w")
+        self.label(foot,f"Local scans · v{__version__}",8,MUTED,SIDEBAR).pack(anchor="w",pady=(4,0))
         # Keep the brand and privacy/version strip pinned. The navigation
         # itself scrolls independently at small heights or high DPI.
         nav_view=self.frame(self.sidebar,SIDEBAR);nav_view.pack(fill="both",expand=True)
@@ -124,20 +197,18 @@ class GuardApp:
         for heading,items in (("DEVICE",("Overview","Monitor","Scan","Results","Quarantine")),("WEB & PRIVACY",("Web","Link","Breach","Privacy")),("MANAGE",("Updates","History","Settings"))):
             self.label(self.nav_content,heading,8,MUTED,SIDEBAR,True).pack(anchor="w",padx=18,pady=(12,3))
             for title in items:
-                row=self.frame(self.nav_content,SIDEBAR);row.pack(fill="x",padx=10,pady=1)
-                mark=self.frame(row,SIDEBAR,width=3);mark.pack(side="left",fill="y")
-                self.nav_images[title]=(self.nav_icon(title,MUTED),self.nav_icon(title,TEXT))
-                b=tk.Button(row,text=names[title],image=self.nav_images[title][0],compound="left",bg=SIDEBAR,fg=MUTED,activebackground=PANEL2,activeforeground=TEXT,relief="flat",bd=0,anchor="w",padx=10,pady=5,font=(FONT[0],10),command=lambda t=title:self.show(t),cursor="hand2",highlightthickness=1,highlightbackground=SIDEBAR,highlightcolor=MUTED)
-                b.pack(side="left",fill="x",expand=True);self.nav[title]=b
-                self.nav_rows[title]=row;self.nav_marks[title]=mark
-                b.bind("<Enter>",lambda e,t=title:self.nav_hover(t,True))
-                b.bind("<Leave>",lambda e,t=title:self.nav_hover(t,False))
+                row=self.frame(self.nav_content,SIDEBAR);row.pack(fill="x",padx=9,pady=1)
+                self.nav_images[title]=(self.nav_icon(title,MUTED),self.nav_icon(title,"#FFD6DE"))
+                b=ttk.Button(row,text=" "+names[title],image=self.nav_images[title][0],compound="left",
+                             style="Nav.TButton",command=lambda t=title:self.show(t),cursor="hand2")
+                b.pack(fill="x",expand=True);self.nav[title]=b
+                self.nav_rows[title]=row
         self.main=self.frame(self.root,BG);self.main.pack(side="left",fill="both",expand=True)
         self.top=self.frame(self.main,BG);self.top.pack(fill="x",padx=26,pady=(20,12))
         titlecol=self.frame(self.top,BG);titlecol.pack(side="left",fill="x",expand=True)
         self.eyebrow=self.label(titlecol,"SECURITY  /  DEVICE",8,MUTED,BG,True);self.eyebrow.pack(anchor="w")
         self.header=self.label(titlecol,"",26,TEXT,BG,True);self.header.pack(anchor="w",pady=(3,0))
-        self.status_chip=tk.Label(self.top,textvariable=self.state,bg=PANEL2,fg=TEXT,padx=12,pady=8,font=(FONT[0],9,"bold"),wraplength=205,justify="left");self.status_chip.pack(side="right",anchor="e",padx=(8,0))
+        self.status_chip=tk.Label(self.top,textvariable=self.state,bg=BG,fg=MUTED,padx=8,pady=8,font=(FONT[0],9,"bold"),wraplength=205,justify="left");self.status_chip.pack(side="right",anchor="e",padx=(8,0))
         self.frame(self.main,BORDER,height=1).pack(fill="x",padx=26)
         # Native canvas provides keyboard/mousewheel scrolling without losing any controls
         # on smaller displays. Long labels reflow with the viewport.
@@ -169,9 +240,6 @@ class GuardApp:
         required=max(height,self.nav_content.winfo_reqheight(),bbox[3]-bbox[1] if bbox else 0)
         self.nav_canvas.configure(scrollregion=(0,0,width,required))
         if old[0]>0 and old[1]>=.999:self.nav_canvas.yview_moveto(1)
-    def nav_hover(self,title,entered):
-        if self.page!=title:
-            self.nav[title].configure(bg=PANEL2 if entered else SIDEBAR)
     def wheel(self,event):
         # Let native tables and text editors scroll independently.
         w=event.widget
@@ -243,8 +311,7 @@ class GuardApp:
         group="DEVICE" if page in ("Overview","Monitor","Scan","Results","Quarantine") else "WEB & PRIVACY" if page in ("Web","Link","Breach","Privacy") else "MANAGE"
         self.eyebrow.configure(text="SECURITY  /  "+group)
         for k,b in self.nav.items():
-            b.configure(bg=ACCENT_BG if k==page else SIDEBAR,fg=TEXT if k==page else MUTED,image=self.nav_images[k][k==page],font=(FONT[0],10,"bold" if k==page else "normal"))
-            self.nav_marks[k].configure(bg=RED if k==page else SIDEBAR)
+            b.configure(style="Selected.Nav.TButton" if k==page else "Nav.TButton",image=self.nav_images[k][k==page])
         self.root.after_idle(lambda p=page:self._reveal(self.nav[p],self.nav_content,self.nav_canvas))
         self._bar_running=False
         for child in self.body.winfo_children():child.destroy()
@@ -253,8 +320,7 @@ class GuardApp:
         self.canvas.yview_moveto(0)
         self.schedule_layout()
     def card(self,title,subtitle=None,parent=None):
-        f=self.frame(parent or self.body,PANEL,highlightbackground=BORDER,highlightthickness=1);f.pack(fill="x",pady=(0,12))
-        inner=self.frame(f);inner.pack(fill="x",padx=19,pady=16)
+        inner=self.surface(parent or self.body)
         self.label(inner,title,14,TEXT,PANEL,True).pack(anchor="w")
         if subtitle:self.label(inner,subtitle,10,MUTED,PANEL,False,wraplength=730,justify="left").pack(anchor="w",pady=(6,0))
         return inner
@@ -348,19 +414,20 @@ class GuardApp:
             if not self.web_store.ready():state+=" • list stale: using last validated list"
         self.web_label.configure(text=state)
     def page_overview(self):
-        # Actual state, not a fictional risk score. Scans are on demand and monitoring has limited coverage.
+        # A calm security overview. Every number and status comes from real
+        # local inspection; there is no decorative/fabricated risk score.
         hero_bg=HERO
-        hero=self.frame(self.body,hero_bg,highlightbackground=HERO_BORDER,highlightthickness=1);hero.pack(fill="x",pady=(0,16))
-        left=self.frame(hero,hero_bg);left.grid(row=0,column=0,sticky="nsew",padx=(24,8),pady=20);hero.grid_columnconfigure(0,weight=1)
-        self.label(left,"PROTECTION STATUS",9,MUTED,hero_bg,True).pack(anchor="w")
-        self.overview_head=self.label(left,"",23,AMBER,hero_bg,True,wraplength=535,justify="left");self.overview_head.pack(anchor="w",pady=(8,5))
-        self.overview_sub=self.label(left,"",10,MUTED,hero_bg,wraplength=530,justify="left");self.overview_sub.pack(anchor="w",pady=(0,13))
+        hero=self.surface(self.body,hero=True,padx=26,pady=22)
+        hero.grid_columnconfigure(0,weight=1)
+        left=self.frame(hero,hero_bg);left.grid(row=0,column=0,sticky="nsew",padx=(0,10))
+        self.label(left,"DEVICE PROTECTION",9,MUTED,hero_bg,True).pack(anchor="w")
+        self.overview_head=self.label(left,"",26,AMBER,hero_bg,True,wraplength=540,justify="left");self.overview_head.pack(anchor="w",pady=(7,5))
+        self.overview_sub=self.label(left,"",11,MUTED,hero_bg,wraplength=535,justify="left");self.overview_sub.pack(anchor="w",pady=(0,14))
         buttons=self.frame(left,hero_bg);buttons.pack(anchor="w")
         ttk.Button(buttons,text="Quick scan",style="Accent.TButton",command=lambda:self.start("quick")).pack(side="left",padx=(0,8))
         ttk.Button(buttons,text="Manage protection",command=lambda:self.show("Monitor")).pack(side="left")
-        self.label(left,"Choose full or custom scans in the Scan centre.",9,MUTED,hero_bg,wraplength=500,justify="left").pack(anchor="w",pady=(9,0))
-        right=self.frame(hero,hero_bg);right.grid(row=0,column=1,sticky="ne",padx=(8,26),pady=20)
-        # Native canvas graphic, drawn at screen resolution; honest status colour.
+        right=self.frame(hero,hero_bg);right.grid(row=0,column=1,sticky="ne")
+        # No risk number, fake scan count, or decorative percentage gauge.
         self.overview_shield=tk.Canvas(right,width=116,height=116,bg=hero_bg,highlightthickness=0)
         self.overview_shield.pack()
         self.overview_paint=None;self.overview_paint_state=None;self.refresh_overview()
@@ -369,38 +436,50 @@ class GuardApp:
             try:history=core.read_history();summary=history[-1] if history else None
             except (OSError,ValueError):summary=None
         counts=self.counts if self.scan_running else summary["counts"] if summary else core.summary_counter()
-        self.label(self.body,"LIVE SCAN ACTIVITY" if self.scan_running else "LAST SCAN" if summary else "SCAN SUMMARY  ·  NO SCANS YET",9,MUTED,BG,True).pack(anchor="w",pady=(0,7))
-        row=self.frame(self.body,BG);row.pack(fill="x",pady=(0,16))
+        summary_panel=self.surface(self.body,padx=22,pady=16)
+        title=self.frame(summary_panel);title.pack(fill="x",pady=(0,10))
+        self.label(title,"Scan activity",14,TEXT,PANEL,True).pack(side="left")
+        self.label(title,"In progress" if self.scan_running else "Last recorded scan" if summary else "Not scanned yet",9,MUTED).pack(side="right")
+        row=self.frame(summary_panel);row.pack(fill="x")
         self.overview_metrics=[]
-        metrics=(("Files inspected",counts["files"],TEXT,"Files read"),("Detections",counts["detected"],RED,"Engine signals"),("Review / incomplete",counts["review"]+counts["incomplete"]+counts["errors"],AMBER,"Needs review"))
+        metrics=(("Files inspected",counts["files"],TEXT,"Files read"),("Detections",counts["detected"],TEXT,"Engine signals"),("Review / incomplete",counts["review"]+counts["incomplete"]+counts["errors"],TEXT,"Needs review"))
         for idx,(label,val,color,desc) in enumerate(metrics):
-            f=self.frame(row,PANEL,highlightbackground=BORDER,highlightthickness=1);f.grid(row=0,column=idx,sticky="nsew",padx=(0,10 if idx<2 else 0))
-            row.grid_columnconfigure(idx,weight=1,uniform="overview-stat")
-            self.label(f,label,10,MUTED,PANEL,True).pack(anchor="w",padx=15,pady=(11,3))
-            metric=self.label(f,f"{val:,}" if summary or self.scan_running else "—",25,color,PANEL,True);metric.pack(anchor="w",padx=15);self.overview_metrics.append(metric)
-            self.label(f,desc,9,MUTED,PANEL).pack(anchor="w",padx=15,pady=(3,11))
-        self.label(self.body,"Protection modules",13,TEXT,BG,True).pack(anchor="w",pady=(0,9))
-        modules=self.frame(self.body,BG);modules.pack(fill="x")
-        for col in (0,1):modules.grid_columnconfigure(col,weight=1,uniform="overview-modules")
-        def module(col,row,title,variable,explanation,action,destination):
-            f=self.frame(modules,PANEL,highlightbackground=BORDER,highlightthickness=1);f.grid(row=row,column=col,sticky="nsew",padx=(0,5) if col==0 else (5,0),pady=(0,10))
-            self.label(f,title,12,TEXT,PANEL,True).pack(anchor="w",padx=16,pady=(14,5))
-            tk.Label(f,textvariable=variable,bg=PANEL,fg=MUTED,font=(FONT[0],9),anchor="w",justify="left",wraplength=330).pack(fill="x",padx=15)
-            self.label(f,explanation,9,MUTED,PANEL,wraplength=330,justify="left").pack(anchor="w",padx=16,pady=(6,10))
-            ttk.Button(f,text=action,command=lambda:self.show(destination)).pack(anchor="w",padx=15,pady=(0,10))
-            return f
-        module(0,0,"Malware engine",self.engine_text,"Local scanning; OS protection remains separate.","Set up / refresh engine","Updates")
-        module(1,0,"Live device protection",self.monitor_status,"Inspect accessible local volumes and changed files.","Open protection","Monitor")
+            col=idx*2
+            f=self.frame(row);f.grid(row=0,column=col,sticky="nsew",padx=(0,12) if idx<2 else (12,0))
+            row.grid_columnconfigure(col,weight=1,uniform="overview-stat")
+            if idx<2:self.frame(row,BORDER,width=1).grid(row=0,column=col+1,sticky="ns",padx=9,pady=3)
+            self.label(f,label,10,MUTED,PANEL,True,wraplength=180,justify="left").pack(anchor="w")
+            metric=self.label(f,f"{val:,}" if summary or self.scan_running else "—",28,color,PANEL,True);metric.pack(anchor="w",pady=(3,2));self.overview_metrics.append(metric)
+            self.label(f,desc,9,MUTED,PANEL,wraplength=180,justify="left").pack(anchor="w")
+        heading=self.frame(self.body,BG);heading.pack(fill="x",pady=(5,10))
+        self.label(heading,"Protection & tools",15,TEXT,BG,True).pack(anchor="w")
+        self.label(heading,"Manage each protection layer independently.",9,MUTED,BG).pack(anchor="w",pady=(3,0))
+        modules=self.surface(self.body,padx=19,pady=6)
+        self.overview_module_icons=[]
+        def module(title,variable,explanation,action,destination,icon,first=False):
+            if not first:self.frame(modules,BORDER,height=1).pack(fill="x",padx=(45,0))
+            f=self.frame(modules);f.pack(fill="x",pady=10)
+            f.grid_columnconfigure(1,weight=1)
+            im=self.nav_icon(icon,"#D6DEEA");self.overview_module_icons.append(im)
+            tk.Label(f,image=im,bg=PANEL,padx=8,pady=6).grid(row=0,column=0,rowspan=2,sticky="nw",padx=(0,6))
+            top=self.frame(f);top.grid(row=0,column=1,sticky="ew",pady=(0,3))
+            self.label(top,title,12,TEXT,PANEL,True).pack(anchor="w")
+            status=self.label(top,textvariable=variable,size=10,fg=MUTED,wraplength=450,justify="left");status.pack(anchor="w")
+            self.label(f,explanation,9,MUTED,PANEL,wraplength=450,justify="left").grid(row=1,column=1,sticky="w")
+            ttk.Button(f,text=action,command=lambda:self.show(destination)).grid(row=0,column=2,rowspan=2,sticky="e",padx=(10,0))
+        module("Malware engine",self.engine_text,"Local scanning; operating-system protection stays separate.","Engine setup","Updates","Scan",True)
+        module("Live device protection",self.monitor_status,"Monitor readable local files while Guard is running.","Manage","Monitor","Monitor")
         self.overview_incidents=tk.StringVar(value=f"{len(self.monitor_alerts):,} retained monitoring alerts")
-        module(0,1,"Threats & quarantine",self.overview_incidents,"Inspect findings before taking action.","Review alerts","Monitor")
+        module("Threats & quarantine",self.overview_incidents,"Review evidence and isolated files before taking action.","Review","Monitor","Quarantine")
+        module("Web protection",self.web_footer,"Local DNS filtering and optional browser extension.","Web tools","Web","Web")
         try:rows=intel.sources();total=sum(i['count'] for i in rows);feed=f"{len(rows)} local sources · {total:,} SHA-256 indicators"
         except Exception:feed="Local indicators unavailable"
         self.overview_feed=tk.StringVar(value=feed)
-        module(1,1,"Threat intelligence",self.overview_feed,"Review definitions and verified app updates.","Update centre","Updates")
+        module("Threat intelligence",self.overview_feed,"Manage verified definitions and updates.","Updates","Updates","Updates")
         if os.name=="nt":
             tk.Label(self.body,textvariable=self.defender_text,bg=BG,fg=MUTED,font=(FONT[0],9),anchor="w",wraplength=800,justify="left").pack(fill="x",pady=(0,3))
             ttk.Button(self.body,text="Refresh Defender status",command=self.refresh_defender_status).pack(anchor="w",pady=(2,6))
-        self.label(self.body,"No-match results do not guarantee safety. Guard does not upload inspected data.",9,MUTED,BG,wraplength=780,justify="left").pack(anchor="w")
+        self.label(self.body,"No-match results do not guarantee safety. Guard does not upload inspected data.",9,MUTED,BG,wraplength=780,justify="left").pack(anchor="w",pady=(2,6))
     def refresh_overview(self):
         if self.page!="Overview" or not hasattr(self,"overview_head") or not self.overview_head.winfo_exists():return
         status=self.monitor_status.get()
@@ -419,8 +498,8 @@ class GuardApp:
         self.overview_head.configure(text=title,fg=color);self.overview_sub.configure(text=detail)
         c=self.overview_shield
         if self.overview_paint!=color or self.overview_paint_state!=(ready,self.scan_running):
-            self.overview_paint=color;self.overview_paint_state=(ready,self.scan_running);c.delete("all");c.create_oval(5,5,111,111,outline="#404A55",width=2);c.create_arc(5,5,111,111,start=80,extent=200,style="arc",outline=color,width=3);c.create_oval(14,14,102,102,outline="#343B44")
-            c.create_polygon(58,22,88,35,88,58,80,76,58,91,36,76,28,58,28,35,fill="#29343C",outline=color,width=3)
+            self.overview_paint=color;self.overview_paint_state=(ready,self.scan_running);c.delete("all");c.create_oval(2,2,114,114,outline="#394453",width=1);c.create_oval(13,13,103,103,outline="#475466",width=1);c.create_arc(2,2,114,114,start=86,extent=118,style="arc",outline=color,width=2)
+            c.create_polygon(58,22,88,35,88,58,80,76,58,91,36,76,28,58,28,35,fill="#283445",outline=color,width=3)
             if ready:c.create_line(44,57,54,67,73,46,fill=color,width=4,capstyle="round",joinstyle="round")
             elif self.scan_running:c.create_oval(48,48,68,68,outline=color,width=3);c.create_line(65,65,75,75,fill=color,width=3)
             else:c.create_line(58,42,58,62,fill=color,width=4,capstyle="round");c.create_oval(56,70,60,74,fill=color,outline=color)
@@ -580,12 +659,12 @@ class GuardApp:
         modes=self.frame(c);modes.pack(fill="x",pady=(12,3))
         self.scan_mode_cards={}
         for i,(mode,txt,desc) in enumerate((("quick","Quick scan","Common personal folders"),("full","Full scan","Accessible local volumes"),("custom","Custom scan","Selected file or folder"))):
-            modes.grid_columnconfigure(i,weight=1,uniform="scanmode")
-            tile=self.frame(modes,PANEL,highlightbackground=BORDER,highlightthickness=1);tile.grid(row=0,column=i,sticky="nsew",padx=(0,7) if i<2 else 0)
-            rb=tk.Radiobutton(tile,text=txt,variable=self.mode,value=mode,bg=PANEL,fg=TEXT,selectcolor=PANEL2,activebackground=PANEL,activeforeground=TEXT,font=(FONT[0],10,"bold"),anchor="w",command=self.update_targets)
-            rb.pack(fill="x",padx=8,pady=(9,3))
-            self.label(tile,desc,9,MUTED,PANEL,wraplength=155,justify="left").pack(anchor="w",padx=12,pady=(0,10))
-            self.scan_mode_cards[mode]=tile
+            if i:self.frame(modes,BORDER,height=1).pack(fill="x",padx=5)
+            row=self.frame(modes);row.pack(fill="x",pady=6)
+            rb=tk.Radiobutton(row,text=txt,variable=self.mode,value=mode,bg=PANEL,fg=TEXT,selectcolor=PANEL2,activebackground=PANEL,activeforeground=TEXT,font=(FONT[0],11,"bold"),anchor="w",command=self.update_targets)
+            rb.pack(side="left",padx=(0,12),pady=2)
+            self.label(row,desc,10,MUTED,PANEL,wraplength=340,justify="left").pack(side="right",anchor="e")
+            self.scan_mode_cards[mode]=rb
         self.target_label=self.label(c,"",9,MUTED,PANEL,wraplength=710,justify="left");self.target_label.pack(fill="x",pady=(8,10))
         actions=self.frame(c);actions.pack(fill="x")
         ttk.Button(actions,text="Choose folder",command=self.pick_folder).pack(side="left",padx=(0,8));ttk.Button(actions,text="Choose file",command=self.pick_file).pack(side="left",padx=(0,8))
@@ -594,7 +673,7 @@ class GuardApp:
         p=self.card("Scan activity","The current file and measured progress appear here. Full-device file totals are not estimated.")
         self.current=self.label(p,self.progress_path.get(),10,MUTED,PANEL,wraplength=730,justify="left");self.current.pack(fill="x",pady=(8,8))
         self.bar=ttk.Progressbar(p,mode="indeterminate");self.bar.pack(fill="x",pady=(4,9))
-        self.live=self.label(p,self.stats_string(),10,TEXT,PANEL,True);self.live.pack(anchor="w",pady=(2,10))
+        self.live=self.label(p,self.stats_string(),10,TEXT,PANEL,True,wraplength=710,justify="left");self.live.pack(anchor="w",pady=(2,10))
         buttons=self.frame(p);buttons.pack(fill="x")
         self.start_button=ttk.Button(buttons,text="Start scan",style="Accent.TButton",command=lambda:self.start(self.mode.get()));self.start_button.pack(side="left",padx=(0,8))
         self.stop_button=ttk.Button(buttons,text="Stop",command=self.cancel.set);self.stop_button.pack(side="left",padx=(0,8))
@@ -615,7 +694,7 @@ class GuardApp:
         if not hasattr(self,"target_label") or not self.target_label.winfo_exists():return
         mode=self.mode.get()
         for name,tile in getattr(self,"scan_mode_cards",{}).items():
-            if tile.winfo_exists():tile.configure(highlightbackground=RED if mode==name else BORDER)
+            if tile.winfo_exists():tile.configure(fg=TEXT if mode==name else MUTED,selectcolor="#4B303E" if mode==name else PANEL2)
         roots=core.quick_roots() if mode=="quick" else core.full_roots() if mode=="full" else self.selected_roots
         self.target_label.configure(text="Target: "+(", ".join(core.safe_display(r) for r in roots[:6]) if roots else "Choose a file or folder first.")+(" …" if len(roots)>6 else ""))
     def pick_folder(self):

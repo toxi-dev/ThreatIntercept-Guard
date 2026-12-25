@@ -23,6 +23,13 @@ def exercise():
             assert app.overview_metrics[0].cget("text")=="—"
             assert len(app.nav)==12
             assert app.overview_shield.winfo_ismapped()
+            # These are actual ttk controls, not mockups/canvas hitboxes.
+            from tkinter import ttk
+            assert isinstance(app.nav["Overview"],ttk.Button)
+            assert app.nav["Overview"].cget("style")=="Selected.Nav.TButton"
+            assert app.style.layout("Accent.TButton")[0][0].startswith("Guard.")
+            assert app.style.layout("Surface.TFrame")[0][0].startswith("Guard.")
+            assert len(app._surface_images)>20
             # Real native start control with the worker replaced by a fixture.
             # No whole-machine path is enumerated by this smoke test.
             app.show("Monitor");root.update_idletasks();root.update()
@@ -129,7 +136,15 @@ def exercise():
             root.geometry("1250x830+0+0")
             app.show("Overview");root.update_idletasks();root.update()
             if os.environ.get("GUARD_UI_SCREENSHOT"):
-                subprocess.run(["import","-window","root",os.environ["GUARD_UI_SCREENSHOT"]],check=True)
+                main_image=Path(os.environ["GUARD_UI_SCREENSHOT"])
+                subprocess.run(["import","-window","root",str(main_image)],check=True)
+                # Screenshot multiple real feature surfaces, not just overview.
+                for page in ("Monitor","Scan","Web","Updates"):
+                    app.show(page)
+                    for _ in range(3):root.update_idletasks();root.update()
+                    image=main_image.with_name(main_image.stem+"-"+page.lower()+main_image.suffix)
+                    subprocess.run(["import","-window","root",str(image)],check=True)
+                app.show("Overview");root.update_idletasks();root.update()
             assert not errors,errors
             print("PASS: native Tk navigation, real dashboard state and empty-history wording")
             # ACTUAL native GUI entry point, with only this temporary home's
