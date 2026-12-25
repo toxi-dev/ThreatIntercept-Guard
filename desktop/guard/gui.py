@@ -921,7 +921,7 @@ class GuardApp:
             messagebox.showwarning("App update",str(e),parent=self.root)
             return False
         # The exact verified installer is now running. Leave the user profile alone.
-        self.closed=True;self.root.destroy();return True
+        self.close_ui();return True
     def begin_defender_update(self):
         if self.scan_running or self.update_running or self.monitor_running:
             messagebox.showinfo("Microsoft Defender","Finish or stop the active Guard task before requesting an additional Defender definitions update. Defender updates and real-time protection remain independent under Windows settings.");return
@@ -1031,6 +1031,7 @@ class GuardApp:
             except Exception as e:self.queue.put(("action","Signature update",False,str(e)))
         threading.Thread(target=job,daemon=True).start();self.show("Updates")
     def drain(self):
+        if self.closed:return
         deadline=time.monotonic()+.018
         for _ in range(160):
             if time.monotonic()>=deadline:break
@@ -1102,6 +1103,20 @@ class GuardApp:
         self.refresh_background();self.refresh_overview();self.refresh_web_status();self.auto_update.tick()
         if os.name=="nt" and time.monotonic()>=self.defender_next:self.refresh_defender_status()
         if not self.closed:self.root.after(20 if not self.queue.empty() else 100,self.drain)
+    def close_ui(self):
+        # The detached protection worker is deliberately not cancelled.
+        # Cancel Tk callbacks before destroying this interpreter, so an update
+        # handoff or a reopen does not retain stale scheduled callbacks.
+        self.closed=True
+        if hasattr(self,"auto_update"):
+            self.auto_update.stop.set();self.auto_update.wake.set()
+        if hasattr(self,"_process_session"):self._process_session.cancel.set()
+        try:
+            for job in self.root.tk.splitlist(self.root.tk.call("after","info")):
+                try:self.root.after_cancel(job)
+                except tk.TclError:pass
+        except tk.TclError:pass
+        self.root.destroy()
     def on_close(self):
         if self.install_request:
             messagebox.showinfo("Guard update","Wait for background protection to stop and the approved update to start.",parent=self.root);return
@@ -1117,6 +1132,6 @@ class GuardApp:
             messagebox.showinfo("Guard","Stopping. Wait until the current operation finishes, then close Guard.")
             return
         # The explicitly started worker owns its own lifetime lock and continues.
-        self.closed=True;self.root.destroy()
+        self.close_ui()
 def launch():
     root=tk.Tk();GuardApp(root);root.mainloop()
