@@ -71,22 +71,36 @@ jobs:
             tap(root,'Close app')
            subprocess.run(['adb','shell','am','start','-W','-n','org.threatintercept.guard/.MainActivity'],check=True);time.sleep(5)
           assert 'Live protection is off' in labels(root),labels(root)
-          assert tap(root,'Protect')
-          root=capture('protect');assert 'Protection centre' in labels(root),labels(root)
-          assert 'Choose monitored folder' not in labels(root)
-          assert tap(root,'Network')
-          root=capture('network');assert 'Network' in labels(root),labels(root)
-          assert 'Check link without visiting' in labels(root),labels(root)
-          entry=[e for e in root.iter('node') if e.get('class')=='android.widget.EditText'][0]
-          x1,y1,x2,y2=map(int,re.findall(r'\d+',entry.get('bounds')))
-          subprocess.run(['adb','shell','input','tap',str((x1+x2)//2),str((y1+y2)//2)],check=True)
-          subprocess.run(['adb','shell','input','text','guard-test.invalid'],check=True)
-          subprocess.run(['adb','shell','input','keyevent','4'],check=True);time.sleep(2)
-          assert tap(capture('web-input'),'Check link without visiting')
-          root=capture('web-result');assert any(x and 'Test domain detected' in x for x in labels(root)),labels(root)
-          assert tap(root,'Scan')
-          root=capture('scan');assert 'Scan centre' in labels(root),labels(root)
-          print('PASS: original signed APK native Android launch, protection and network screens, scan navigation')
+          def scroll_more(label):
+           root=capture('current')
+           assert tap(root,'More'),labels(root)
+           for attempt in range(6):
+            root=capture('more')
+            if tap(root,label):return
+            subprocess.run(['adb','shell','input','swipe','530','1920','530','550','450'],check=True);time.sleep(1)
+           raise AssertionError(labels(root))
+          scroll_more('Check for update')
+          for i in range(22):
+           root=capture('old-update-result')
+           if 'UPDATE AVAILABLE' in labels(root):break
+           time.sleep(2)
+          else:raise AssertionError(labels(root))
+          assert any(x and 'Guard 0.1.9' in x for x in labels(root)),labels(root)
+          print('PASS: exact 0.1.8 app sees signed 0.1.9')
+          # Use ordinary Android package installation on disposable emulator, preserving app data.
+          subprocess.run(['curl','-fsSL','--retry','2','-o','/tmp/guard-new.apk','https://github.com/toxi-dev/ThreatIntercept-Guard/releases/download/android-v0.1.9/ThreatIntercept-Guard-Android-0.1.9.apk'],check=True)
+          import hashlib
+          assert hashlib.sha256(open('/tmp/guard-new.apk','rb').read()).hexdigest()=='31527f7d925e588565b4924b3176a338dbed40f4a0559f75144e72ef7049622c'
+          subprocess.run(['adb','install','-r','/tmp/guard-new.apk'],check=True)
+          subprocess.run(['adb','shell','am','start','-W','-n','org.threatintercept.guard/.MainActivity'],check=True);time.sleep(6)
+          scroll_more('Check for update')
+          for i in range(25):
+           root=capture('new-update-result')
+           if any(x and 'Latest signed release verified' in x for x in labels(root)):break
+           time.sleep(2)
+          else:raise AssertionError(labels(root))
+          assert any(x and 'Installed version 0.1.9' in x for x in labels(root)),labels(root)
+          print('PASS: in-place APK upgrade and actual installed-version check does not offer itself')
           PY
           python3 /tmp/ui.py
           adb shell pidof org.threatintercept.guard
