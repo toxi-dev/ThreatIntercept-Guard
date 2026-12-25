@@ -221,4 +221,8 @@ def exercise():
             if "app" in locals():app.closed=True
             try:root.destroy()
             except tk.TclError:pass
-if __name__=="__main__":exercise()
+def fail_unexpected_dialog(*args,**kwargs):
+    raise AssertionError("Unexpected modal during native QA: "+repr(args[:2]))
+if __name__=="__main__":
+    with patch("guard.gui.messagebox.showwarning",side_effect=fail_unexpected_dialog),patch("guard.gui.messagebox.showerror",side_effect=fail_unexpected_dialog),patch("guard.gui.messagebox.showinfo",side_effect=fail_unexpected_dialog):
+        exercise()

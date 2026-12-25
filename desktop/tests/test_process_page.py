@@ -15,7 +15,7 @@ class ProcessPageTests(unittest.TestCase):
         except tk.TclError:self.skipTest('Native Tk display unavailable')
         tmp=tempfile.TemporaryDirectory()
         try:
-            with patch.object(core,'STATE',Path(tmp.name)/'state'), patch.object(Path,'home',return_value=Path(tmp.name)),patch.object(core,'choose_engine',return_value=core.Engine()):
+            with patch.object(core,'STATE',Path(tmp.name)/'state'), patch.object(Path,'home',return_value=Path(tmp.name)),patch.object(core,'choose_engine',return_value=core.Engine()),patch('guard.process_page.messagebox.showinfo',side_effect=AssertionError('Unexpected process UI modal')),patch('guard.gui.messagebox.showwarning',side_effect=AssertionError('Unexpected Guard warning')):
                 app=GuardApp(root)
                 # Independent page helper is also the integrated navigation target.
                 app.page='Processes'
