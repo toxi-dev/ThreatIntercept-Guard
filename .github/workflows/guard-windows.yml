@@ -1,6 +1,11 @@
 name: Guard Windows x64 build and qualification
 on:
   workflow_dispatch:
+    inputs:
+      definitions_only:
+        type: boolean
+        default: false
+        description: Test actual initial official signature download only
 permissions:
   contents: read
 concurrency:
@@ -8,6 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   windows-x64:
+    if: ${{ !inputs.definitions_only }}
     runs-on: windows-2025
     timeout-minutes: 20
     env:
@@ -91,3 +97,47 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+
+  freshclam:
+    if: ${{ inputs.definitions_only }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+          check-latest: false
+      - name: Validate actual official signature initialization on Windows
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          @'
+          from pathlib import Path
+          import tempfile,threading,os
+          from guard import core,managed_engine as m
+          # Hosted Windows CI may be elevated, so the public setup entry point
+          # is tested separately to refuse that mode. This native fixture
+          # exercises the underlying vendor refresh only in an empty temporary
+          # directory; no installed system engine, service or personal files.
+          with tempfile.TemporaryDirectory(prefix="guard-win-definition-qa-") as tmp:
+              base=Path(tmp);core.STATE=base/"state"
+              m.private_dir(core.STATE);m.private_dir(m.root())
+              pkg=m.package();cancel=threading.Event()
+              archive=base/pkg["name"];dest=m.install_dir()
+              m.download(pkg,archive,cancel,lambda text:print(text,flush=True))
+              m.unpack(archive,dest,pkg,cancel)
+              try:
+                  print(m.execute_refresh(dest,pkg,cancel,lambda text:print(text,flush=True)),flush=True)
+              except Exception:
+                  d=m.database_dir()
+                  if d.exists():print("Vendor definition files:",[(x.name,x.stat().st_size) for x in d.iterdir()],flush=True)
+                  raise
+              assert m.defs_available()
+              assert core.CliEngine(dest/pkg["bin"],database=m.database_dir(),env=m.environment(dest),managed=True).version
+              print("PASS: verified official Windows signature initialization and actual managed scanner readiness.")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Official Windows definition qualification failed' }
