@@ -73,6 +73,7 @@ class GuardApp:
             "Quarantine":[[(2,5),(16,5),(16,16),(2,16),(2,5)],[(1,2),(17,2),(17,5),(1,5),(1,2)],[(7,9),(11,9)]],
             "Web":[[(9,1),(14,3),(17,9),(14,15),(9,17),(4,15),(1,9),(4,3),(9,1)],[(9,1),(6,5),(6,13),(9,17)],[(9,1),(12,5),(12,13),(9,17)],[(2,9),(16,9)]],
             "Link":[[(8,5),(11,2),(15,2),(16,4),(16,7),(12,11)],[(6,7),(2,11),(2,14),(4,16),(7,16),(10,13)],[(6,12),(12,6)]],
+            "Breach":[[(6,2),(11,2),(14,5),(14,9),(11,12),(6,12),(3,9),(3,5),(6,2)],[(11,12),(16,17)],[(6,6),(10,6)],[(6,9),(10,9)]],
             "Privacy":[[(2,7),(16,7),(16,16),(2,16),(2,7)],[(5,7),(5,4),(7,2),(11,2),(13,4),(13,7)],[(9,10),(9,13)]],
             "Updates":[[(14,5),(10,2),(5,3),(2,7)],[(14,1),(14,5),(10,5)],[(4,13),(8,16),(13,15),(16,11)],[(4,17),(4,13),(8,13)]],
             "History":[[(9,1),(14,3),(17,9),(14,15),(9,17),(4,15),(1,9),(4,3),(9,1)],[(9,4),(9,9),(13,11)]],
@@ -119,8 +120,8 @@ class GuardApp:
         self.nav_canvas.bind("<Prior>",lambda _e:self.nav_canvas.yview_scroll(-1,"pages"))
         self.nav_canvas.bind("<Next>",lambda _e:self.nav_canvas.yview_scroll(1,"pages"))
         self.nav_rows={};self.nav_marks={};self.nav_images={}
-        names={"Overview":"Overview","Web":"Web protection","Link":"Link checker","Monitor":"Live protection","Scan":"Device scan","Results":"Threat findings","Quarantine":"Quarantine","Updates":"Updates","Privacy":"Privacy","History":"Activity","Settings":"Settings"}
-        for heading,items in (("DEVICE",("Overview","Monitor","Scan","Results","Quarantine")),("WEB & PRIVACY",("Web","Link","Privacy")),("MANAGE",("Updates","History","Settings"))):
+        names={"Overview":"Overview","Web":"Web protection","Link":"Link checker","Breach":"Breach check","Monitor":"Live protection","Scan":"Device scan","Results":"Threat findings","Quarantine":"Quarantine","Updates":"Updates","Privacy":"Privacy","History":"Activity","Settings":"Settings"}
+        for heading,items in (("DEVICE",("Overview","Monitor","Scan","Results","Quarantine")),("WEB & PRIVACY",("Web","Link","Breach","Privacy")),("MANAGE",("Updates","History","Settings"))):
             self.label(self.nav_content,heading,8,MUTED,SIDEBAR,True).pack(anchor="w",padx=18,pady=(12,3))
             for title in items:
                 row=self.frame(self.nav_content,SIDEBAR);row.pack(fill="x",padx=10,pady=1)
@@ -238,8 +239,8 @@ class GuardApp:
         if int(self.footer_engine.cget("wraplength"))!=footer_wrap:self.footer_engine.configure(wraplength=footer_wrap)
     def show(self,page):
         self.page=page
-        self.header.configure(text={"Overview":"Security centre","Web":"Web protection","Link":"Link checker","Monitor":"Live protection","Scan":"Scan centre","Results":"Threat findings","History":"Activity"}.get(page,page))
-        group="DEVICE" if page in ("Overview","Monitor","Scan","Results","Quarantine") else "WEB & PRIVACY" if page in ("Web","Link","Privacy") else "MANAGE"
+        self.header.configure(text={"Overview":"Security centre","Web":"Web protection","Link":"Link checker","Breach":"Breach check","Monitor":"Live protection","Scan":"Scan centre","Results":"Threat findings","History":"Activity"}.get(page,page))
+        group="DEVICE" if page in ("Overview","Monitor","Scan","Results","Quarantine") else "WEB & PRIVACY" if page in ("Web","Link","Breach","Privacy") else "MANAGE"
         self.eyebrow.configure(text="SECURITY  /  "+group)
         for k,b in self.nav.items():
             b.configure(bg=ACCENT_BG if k==page else SIDEBAR,fg=TEXT if k==page else MUTED,image=self.nav_images[k][k==page],font=(FONT[0],10,"bold" if k==page else "normal"))
@@ -266,6 +267,9 @@ class GuardApp:
         vertical.pack(side="right",fill="y");horizontal.pack(side="bottom",fill="x");table.pack(side="left",fill="both",expand=True)
         table.configure(yscrollcommand=vertical.set,xscrollcommand=horizontal.set)
         return table
+    def page_breach(self):
+        from . import breach_page
+        breach_page.page(self)
     def page_link(self):
         c=self.card("Inspect a suspicious link","Paste a website address. Guard checks the real destination against your local warning list and identifies caution signals without opening the website.")
         value=self.link_input=tk.StringVar()

@@ -21,7 +21,7 @@ def exercise():
             root.geometry("1250x830+0+0");root.update_idletasks();root.update()
             assert app.overview_head.cget("text")=="Live protection is off"
             assert app.overview_metrics[0].cget("text")=="—"
-            assert len(app.nav)==11
+            assert len(app.nav)==12
             assert app.overview_shield.winfo_ismapped()
             # Real native start control with the worker replaced by a fixture.
             # No whole-machine path is enumerated by this smoke test.
@@ -48,6 +48,26 @@ def exercise():
                 assert app.page==name and app.body.winfo_children(),name
             app.show("Link");app.link_input.set("http://identity@safe.example:8080");app.link_check_button.invoke();root.update()
             assert all(x in app.link_result.get() for x in ("Destination: safe.example","before @","Plain HTTP","Non-default port")),app.link_result.get()
+            # Password input is masked and no query occurs before explicit click.
+            from guard import breach
+            app.show("Breach");root.update()
+            assert app.breach_entry.cget("show")=="*"
+            demo="harmless GUI password fixture"
+            prefix,suffix=breach.password_parts(demo)
+            with patch.object(breach.CLIENT,"lookup",return_value=42) as lookup:
+                app.breach_entry.insert(0,demo);root.update()
+                lookup.assert_not_called()
+                app.breach_check_button.invoke();root.update()
+                assert app.breach_entry.get()==""
+                deadline=time.monotonic()+3
+                while "EXPOSED" not in app.breach_result.get() and time.monotonic()<deadline:
+                    root.update();time.sleep(.03)
+                lookup.assert_called_once_with(prefix,suffix)
+                assert "42" in app.breach_result.get() and demo not in app.breach_result.get()
+                app.breach_clear_button.invoke();root.update()
+                assert app.breach_result.get()=="Input and result cleared."
+            with patch("guard.breach_page.webbrowser.open",return_value=True) as browser:
+                app.breach_account_button.invoke();browser.assert_called_once_with("https://haveibeenpwned.com/")
             app.show("Web")
             assert not app.web_auto.get()
             with patch.object(app,"refresh_web_feed") as refresh:
