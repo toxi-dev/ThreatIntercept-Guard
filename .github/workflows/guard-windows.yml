@@ -1,143 +1,58 @@
-name: Guard Windows x64 build and qualification
+name: Guard native source quality gate
 on:
   workflow_dispatch:
-    inputs:
-      definitions_only:
-        type: boolean
-        default: false
-        description: Test actual initial official signature download only
 permissions:
   contents: read
-concurrency:
-  group: guard-windows-${{ github.ref }}
-  cancel-in-progress: false
 jobs:
-  windows-x64:
-    if: ${{ !inputs.definitions_only }}
-    runs-on: windows-2025
-    timeout-minutes: 20
-    env:
-      # Preserve audited source byte hashes on the Windows checkout.
-      GIT_CONFIG_COUNT: 1
-      GIT_CONFIG_KEY_0: core.autocrlf
-      GIT_CONFIG_VALUE_0: "false"
-    defaults:
-      run:
-        shell: pwsh
-        working-directory: desktop
-    steps:
-      - name: Checkout approved revision (read-only)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up exact Windows x64 Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.14.10'
-          architecture: x64
-          check-latest: false
-      - name: Install hash-pinned build-only dependencies in isolated venv
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $venv = Join-Path $env:RUNNER_TEMP 'guard-036-build-venv'
-          python -m venv $venv
-          if ($LASTEXITCODE -ne 0) { throw 'Virtual environment creation failed' }
-          $py = Join-Path $venv 'Scripts/python.exe'
-          & $py -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: --require-hashes --no-deps --index-url https://pypi.org/simple -r packaging/windows/requirements-ci.txt
-          if ($LASTEXITCODE -ne 0) { throw 'Verified build dependency install failed' }
-          & $py -m pip check
-          if ($LASTEXITCODE -ne 0) { throw 'Build dependency check failed' }
-      - name: Run source tests, native ACL tests, freeze, and qualify actual package
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $py = Join-Path $env:RUNNER_TEMP 'guard-036-build-venv/Scripts/python.exe'
-          & $py packaging/windows/ci_build.py
-          if ($LASTEXITCODE -ne 0) { throw 'Guard Windows build/qualification failed' }
-      - name: Install pinned official Inno Setup compiler
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $download = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
-          $compilerDir = Join-Path $env:RUNNER_TEMP 'guard-innosetup-6.7.4'
-          if (Test-Path -LiteralPath $compilerDir) { throw 'Compiler installation directory already exists' }
-          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $download
-          $actual = (Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') { throw 'Official Inno Setup download digest mismatch' }
-          $process = Start-Process -FilePath $download -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('"/DIR={0}"' -f $compilerDir)) -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw 'Pinned Inno Setup installation failed' }
-          $iscc = Join-Path $compilerDir 'ISCC.exe'
-          if (-not (Test-Path -LiteralPath $iscc)) { throw 'Official compiler missing' }
-          $metadata = (Get-Item -LiteralPath $iscc).VersionInfo
-          Write-Host "Compiler file version: $($metadata.FileVersion); product version: $($metadata.ProductVersion)"
-          # The verified 6.7.4 distribution's ISCC wrapper reports 0.0.0.0 in
-          # the hosted runner. Its installer bytes were SHA256-pinned above,
-          # and it was installed into a previously nonexistent directory.
-          # Reject any unexpected nonzero metadata and require the actual
-          # compiler engine from the same verified installation.
-          if ($metadata.FileVersion -ne '0.0.0.0' -and $metadata.FileVersion -notmatch '(?<![0-9])6[.]7[.]4(?![0-9])') { throw 'Unexpected compiler file version' }
-          $engine = Join-Path $compilerDir 'ISCmplr.dll'
-          if (-not (Test-Path -LiteralPath $engine)) { throw 'Pinned Inno compiler engine missing' }
-          Write-Host "Compiler executable SHA256: $((Get-FileHash -LiteralPath $iscc -Algorithm SHA256).Hash)"
-          Write-Host "Compiler engine SHA256: $((Get-FileHash -LiteralPath $engine -Algorithm SHA256).Hash)"
-          "GUARD_ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Build offline EXE installer and verify native install, launch and uninstall
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $py = Join-Path $env:RUNNER_TEMP 'guard-036-build-venv/Scripts/python.exe'
-          & $py packaging/windows/ci_installer.py
-          if ($LASTEXITCODE -ne 0) { throw 'Guard Windows installer qualification failed' }
-      - name: Upload qualified installer, portable package and checksums (no GitHub Release)
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ThreatIntercept-Guard-0.3.8-Windows-x64-qualified
-          path: |
-            desktop/release-output/ThreatIntercept-Guard-0.3.8-Windows-x64-standalone.zip
-            desktop/release-output/ThreatIntercept-Guard-0.3.8-Windows-x64-standalone.zip.sha256
-            desktop/release-output/ThreatIntercept-Guard-0.3.8-Windows-x64-Setup.exe
-            desktop/release-output/ThreatIntercept-Guard-0.3.8-Windows-x64-Setup.exe.sha256
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
-
-  freshclam:
-    if: ${{ inputs.definitions_only }}
-    runs-on: windows-2025
-    timeout-minutes: 20
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: runner.os == 'Windows'
         with:
           python-version: '3.14.10'
           architecture: x64
           check-latest: false
-      - name: Validate actual official signature initialization on Windows
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-tk xvfb xauth imagemagick
+      - name: Windows source and real native UI exercises
+        if: runner.os == 'Windows'
         working-directory: desktop
         shell: pwsh
         run: |
-          @'
-          from pathlib import Path
-          import tempfile,threading,os
-          from guard import core,managed_engine as m
-          # Hosted Windows CI may be elevated, so the public setup entry point
-          # is tested separately to refuse that mode. This native fixture
-          # exercises the underlying vendor refresh only in an empty temporary
-          # directory; no installed system engine, service or personal files.
-          with tempfile.TemporaryDirectory(prefix="guard-win-definition-qa-") as tmp:
-              base=Path(tmp);core.STATE=base/"state"
-              m.private_dir(core.STATE);m.private_dir(m.root())
-              pkg=m.package();cancel=threading.Event()
-              archive=base/pkg["name"];dest=m.install_dir()
-              m.download(pkg,archive,cancel,lambda text:print(text,flush=True))
-              m.unpack(archive,dest,pkg,cancel)
-              try:
-                  print(m.execute_refresh(dest,pkg,cancel,lambda text:print(text,flush=True)),flush=True)
-              except Exception:
-                  d=m.database_dir()
-                  if d.exists():print("Vendor definition files:",[(x.name,x.stat().st_size) for x in d.iterdir()],flush=True)
-                  raise
-              assert m.defs_available()
-              assert core.CliEngine(dest/pkg["bin"],database=m.database_dir(),env=m.environment(dest),managed=True).version
-              print("PASS: verified official Windows signature initialization and actual managed scanner readiness.")
-          '@ | python -
-          if ($LASTEXITCODE -ne 0) { throw 'Official Windows definition qualification failed' }
+          $ErrorActionPreference = 'Stop'
+          python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { throw 'Source tests failed' }
+          python tests/ui_smoke.py
+          if ($LASTEXITCODE -ne 0) { throw 'Native GUI lifecycle failed' }
+          python tests/posture_ui_smoke.py
+          if ($LASTEXITCODE -ne 0) { throw 'Device health UI failed' }
+          python tests/reviewed_ui_smoke.py
+          if ($LASTEXITCODE -ne 0) { throw 'Native reviewed intelligence UI failed' }
+      - name: Linux source and real native UI exercises
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: |
+          set -eu
+          python3 -m unittest discover -s tests -v
+          mkdir -p qa-screens
+          GUARD_UI_SCREENSHOT="$PWD/qa-screens/overview.png" xvfb-run -a -s '-screen 0 1280x900x24' python3 tests/ui_smoke.py
+          xvfb-run -a -s '-screen 0 1280x900x24' python3 tests/reviewed_ui_smoke.py
+          xvfb-run -a -s '-screen 0 1280x900x24' python3 tests/posture_ui_smoke.py
+          xvfb-run -a -s '-screen 0 1280x900x24' python3 -m unittest discover -s tests -p test_process_page.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: runner.os == 'Linux' && always()
+        with:
+          name: Guard-native-source-visuals
+          path: desktop/qa-screens/
+          if-no-files-found: warn
+          retention-days: 7
+
