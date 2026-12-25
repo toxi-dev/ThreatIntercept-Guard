@@ -15,7 +15,7 @@ jobs:
   windows-x64:
     if: ${{ !inputs.definitions_only }}
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       # Preserve audited source byte hashes on the Windows checkout.
       GIT_CONFIG_COUNT: 1

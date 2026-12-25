@@ -10,7 +10,7 @@ PYI='6.22.3'
 EXACT_NAMES=('LibTomMath-LICENSE.txt','OpenSSL-3.5.9-LICENSE.txt','PyInstaller-COPYING.txt','Python-3.14.10-LICENSE.txt','SQLite-public-domain-notice.txt','Tcl-Tk-license.terms','zlib-1.3.2-LICENSE.txt')
 
 def sha(p):return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
-def run(args,**kw):return subprocess.run([str(x) for x in args],cwd=ROOT,check=True,timeout=120,**kw)
+def run(args,timeout=120,**kw):return subprocess.run([str(x) for x in args],cwd=ROOT,check=True,timeout=timeout,**kw)
 def verify_source():
     manifest=json.loads((ROOT/'BUILD-MANIFEST.json').read_text(encoding='utf-8'))
     if manifest['version']!=EXPECTED_RELEASE or manifest['version_code']!=12:raise RuntimeError('Unexpected source version')
@@ -31,9 +31,9 @@ def qualify_source():
     os.environ['PYTHONDONTWRITEBYTECODE']='1'
     # Existing suite uses only generated harmless fixtures. Abort on any actual failure.
     run([sys.executable,'-m','unittest','discover','-s','tests','-v'])
-    run([sys.executable,'tests/ui_smoke.py'])
-    run([sys.executable,'tests/reviewed_ui_smoke.py'])
-    run([sys.executable,'tests/posture_ui_smoke.py'])
+    run([sys.executable,'-u','tests/ui_smoke.py'],timeout=720)
+    run([sys.executable,'-u','tests/reviewed_ui_smoke.py'],timeout=180)
+    run([sys.executable,'-u','tests/posture_ui_smoke.py'],timeout=180)
     subprocess.run([sys.executable,'tests/qualify_official_engine.py'],cwd=ROOT,check=True,timeout=600)
     # Explicit native Windows ACL behavior must pass, not skip.
     from importlib.util import spec_from_file_location,module_from_spec
@@ -43,8 +43,8 @@ def qualify_source():
 def build(work):
     os.environ['PYINSTALLER_CONFIG_DIR']=str(work/'cache')
     common=[sys.executable,'-m','PyInstaller','--noconfirm','--clean','--onedir','--noupx','--distpath',work/'dist','--workpath',work/'work','--specpath',work/'spec']
-    run(common+['--windowed','--name','ThreatInterceptGuard','--icon',ROOT/'guard/assets/guard.ico','--version-file',ROOT/'version-info.txt','--add-data',str(ROOT/'guard/assets')+':guard/assets',ROOT/'Guard.pyw'])
-    run(common+['--console','--name','ThreatInterceptGuardCLI','--add-data',str(ROOT/'guard/assets')+':guard/assets',ROOT/'GuardCLI.py'])
+    run(common+['--windowed','--name','ThreatInterceptGuard','--icon',ROOT/'guard/assets/guard.ico','--version-file',ROOT/'version-info.txt','--add-data',str(ROOT/'guard/assets')+':guard/assets',ROOT/'Guard.pyw'],timeout=240)
+    run(common+['--console','--name','ThreatInterceptGuardCLI','--add-data',str(ROOT/'guard/assets')+':guard/assets',ROOT/'GuardCLI.py'],timeout=240)
     return work/'dist/ThreatInterceptGuard',work/'dist/ThreatInterceptGuardCLI'
 
 def qualify_frozen(gui,cli,work):

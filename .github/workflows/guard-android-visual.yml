@@ -124,8 +124,16 @@ jobs:
            subprocess.run(['adb','shell','input','swipe','500','1800','500','1200','350'],check=True);time.sleep(1);root=capture('refresh-scroll')
           else:raise AssertionError('No automatic refresh switch')
           root=capture('refresh-offer');assert tap(root,'WAIT'),labels(root)
-          jobs=subprocess.check_output(['adb','shell','dumpsys','jobscheduler'],text=True)
-          assert 'org.threatintercept.guard/.WebRefreshJob' in jobs
+          # Query only the Guard job, with a bounded retry for emulator binder transport.
+          # The full dumpsys can fail with exit 255 even after scheduler submission.
+          for attempt in range(5):
+           state=subprocess.run(['adb','shell','cmd','jobscheduler','get-job-state','-u','0','org.threatintercept.guard','1849021'],text=True,capture_output=True,timeout=12)
+           message=(state.stdout+state.stderr).lower()
+           if state.returncode==0 and any(x in message for x in ('waiting','ready','pending','active','user-stopped','backing-up')) and 'unknown' not in message and 'not found' not in message:break
+           dump=subprocess.run(['adb','shell','dumpsys','jobscheduler','org.threatintercept.guard'],text=True,capture_output=True,timeout=12)
+           if dump.returncode==0 and 'org.threatintercept.guard/.WebRefreshJob' in dump.stdout and '1849021' in dump.stdout:break
+           time.sleep(2)
+          else:raise AssertionError('Unable to verify scheduled Guard refresh through Android JobScheduler')
           root=capture('refresh-enabled');assert any(x and 'Automatic refresh enabled' in x for x in labels(root)),labels(root)
           assert tap(root,'Toggle daily refresh (Wi-Fi / unmetered)')
           root=capture('refresh-disabled')
@@ -143,6 +151,8 @@ jobs:
           assert entry.get('password')=='true',entry.attrib
           assert any(x and 'Open official breach search' in x for x in labels(root)),labels(root)
           # Exercise masked local input and clear, but no real password or network lookup.
+          x1,y1,x2,y2=map(int,re.findall(r'\d+',entry.get('bounds')))
+          subprocess.run(['adb','shell','input','tap',str((x1+x2)//2),str((y1+y2)//2)],check=True)
           subprocess.run(['adb','shell','input','text','harmless-fixture-text'],check=True)
           subprocess.run(['adb','shell','input','keyevent','4'],check=True);time.sleep(1)
           root=capture('password-masked');assert 'harmless-fixture-text' not in labels(root)
