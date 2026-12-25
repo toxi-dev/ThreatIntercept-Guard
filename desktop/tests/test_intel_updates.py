@@ -58,19 +58,19 @@ class UpdateTests(unittest.TestCase):
         payload=json.dumps(obj,separators=(',',':')).encode();sig=subprocess.run([self.exe,'dgst','-sha256','-sign',str(self.key)],input=payload,capture_output=True,check=True).stdout
         return json.dumps({'payload_b64':base64.b64encode(payload).decode(),'signature_b64':base64.b64encode(sig).decode()}).encode()
     def payload(self):
-        return {'schema':1,'product':'ThreatIntercept Guard','platform':'linux-x64','version':'0.3.2','version_code':5,'asset_url':release_config.PUBLISHER_RELEASE_ROOT+'v0.3.2/ThreatIntercept-Guard-0.3.2-Linux-x64.tar.gz','sha256':hashlib.sha256(b'harmless package').hexdigest(),'size':len(b'harmless package')}
+        return {'schema':1,'product':'ThreatIntercept Guard','platform':'linux-x64','version':'0.3.3','version_code':6,'asset_url':release_config.PUBLISHER_RELEASE_ROOT+'v0.3.3/ThreatIntercept-Guard-0.3.3-Linux-x64.tar.gz','sha256':hashlib.sha256(b'harmless package').hexdigest(),'size':len(b'harmless package')}
     def parse(self,data):return updates.decode_envelope(data,self.n,65537,release_config.ALLOWED_HOSTS,expected_platform='linux-x64')
     def test_signed_valid_signature(self):
-        r=self.parse(self.sign(self.payload()));self.assertTrue(r['available']);self.assertEqual(r['version'],'0.3.2')
+        r=self.parse(self.sign(self.payload()));self.assertTrue(r['available']);self.assertEqual(r['version'],'0.3.3')
     def test_tampering_rejected(self):
         a=json.loads(self.sign(self.payload()));p=self.payload();p['size']=100; a['payload_b64']=base64.b64encode(json.dumps(p).encode()).decode()
         with self.assertRaises(ValueError):self.parse(json.dumps(a).encode())
     def test_strict_policy(self):
-        for key,value in [('version','0.1.0'),('version_code',1),('size',0),('size',True),('platform','windows-x64'),('asset_url','https://example.org/a.zip'),('asset_url','https://github.com/other/repo/releases/download/v1/ThreatIntercept-Guard-0.3.2-Linux.tar.gz'),('sha256','not-hash')]:
+        for key,value in [('version','0.1.0'),('version_code',1),('size',0),('size',True),('platform','windows-x64'),('asset_url','https://example.org/a.zip'),('asset_url','https://github.com/other/repo/releases/download/v1/ThreatIntercept-Guard-0.3.3-Linux.tar.gz'),('sha256','not-hash')]:
             obj=self.payload();obj[key]=value
             with self.subTest(key=key,value=value),self.assertRaises(ValueError):self.parse(self.sign(obj))
     def test_current_version(self):
-        p=self.payload();p['version']='0.3.1';p['version_code']=4;p['asset_url']=p['asset_url'].replace('0.3.2','0.3.1')
+        p=self.payload();p['version']='0.3.2';p['version_code']=5;p['asset_url']=p['asset_url'].replace('0.3.3','0.3.2')
         self.assertFalse(self.parse(self.sign(p))['available'])
     def test_download_correct_and_collision(self):
         art=self.parse(self.sign(self.payload()))['artifact']

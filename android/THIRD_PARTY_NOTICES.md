@@ -52,3 +52,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+Public Suffix List: https://publicsuffix.org/list/public_suffix_list.dat, MPL-2.0, bundled in res/raw/public_suffix_list.dat. See PSL-MPL-2.0.txt. CERT Polska Warning List is downloaded only on request, see https://hole.cert.pl/domains/.

@@ -51,6 +51,7 @@ final class NetworkPanel implements AutoCloseable {
     private static final long SAMPLE_MS=2000L, DAY=86_400_000L, HISTORY_COOLDOWN_MS=30_000L;
     private static final int MAX_BUCKETS=4096, MAX_UID_ROWS=8;
     private final Activity a;
+    private final WebCheckPanel web;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final TextView session,rxRate,txRate,counters,serviceStatus,serviceCounters,link,linkDetails,usageStatus,wifi,cell,historyStamp,appsNotice;
@@ -75,6 +76,18 @@ final class NetworkPanel implements AutoCloseable {
         TextView subtitle=label(parent,"Incoming and outgoing traffic, connection details and app usage.",14,MUTED,false);
         subtitle.setPadding(0,0,0,dp(14));
 
+        LinearLayout webCard=panel(parent,"WEB PROTECTION",TEAL);
+        label(webCard,"Check a suspicious link",19,WHITE,true);
+        label(webCard,"Checks the domain locally against CERT Polska’s warning list without opening the website. May miss threats. This does not intercept device traffic or replace Private DNS or VPN.",13,MUTED,false);
+        android.widget.EditText address=new android.widget.EditText(a);
+        address.setTextColor(WHITE);address.setHintTextColor(MUTED);address.setHint("Paste a URL or domain");address.setSingleLine(true);address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        webCard.addView(address,new LinearLayout.LayoutParams(-1,-2));
+        TextView webStatus=label(webCard,"Loading local list…",14,WHITE,true);
+        web=new WebCheckPanel(a,webStatus,address);
+        button(webCard,"Check link without visiting",true,web::check);
+        button(webCard,"Refresh threat list",false,web::refresh);
+        label(webCard,"Live blocking: use a compatible Browser Guard extension. Android Firefox support is not verified. Guard does not provide Android-wide web blocking in this version.",13,MUTED,false);
+        button(webCard,"Browser Guard downloads",false,web::openBrowserGuard);
         LinearLayout live=panel(parent,"DEVICE TRAFFIC",TEAL);
         session=label(live,"Not monitoring",14,AMBER,true);
         LinearLayout rates=new LinearLayout(a);
@@ -367,7 +380,7 @@ final class NetworkPanel implements AutoCloseable {
         String[] units={"B","KiB","MiB","GiB","TiB"};int n=0;while(value>=1024&&n<units.length-1){value/=1024;n++;}
         return String.format(Locale.getDefault(),n==0?"%.0f %s":"%.1f %s",value,units[n]);
     }
-    @Override public void close(){closed=true;visible=false;monitoring=false;main.removeCallbacksAndMessages(null);worker.shutdownNow();}
+    @Override public void close(){web.close();closed=true;visible=false;monitoring=false;main.removeCallbacksAndMessages(null);worker.shutdownNow();}
     /** Real recent samples, no synthetic trend. Empty until at least two measurements arrive. */
     private static final class TrafficChart extends View{
         private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);

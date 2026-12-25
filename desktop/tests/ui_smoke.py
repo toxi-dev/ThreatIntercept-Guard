@@ -19,7 +19,7 @@ def exercise():
             root.geometry("1250x830+0+0");root.update_idletasks();root.update()
             assert app.overview_head.cget("text")=="Live protection is off"
             assert app.overview_metrics[0].cget("text")=="—"
-            assert len(app.nav)==9
+            assert len(app.nav)==10
             assert app.overview_shield.winfo_ismapped()
             # No real-world scanning or protection changes: verify layout using harmless UI state only.
             app.monitor_running=True;app.monitor_status.set("Folder protection active · QA")

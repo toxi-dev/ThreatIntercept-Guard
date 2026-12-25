@@ -2,9 +2,9 @@
 from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
-import queue, threading, json, time, os, sys
+import queue, threading, json, time, os, sys, webbrowser
 from pathlib import Path
-from . import core, intel, monitor, updates, release_config, __version__
+from . import core, intel, monitor, updates, release_config, web, __version__
 BG="#0D1117";SIDEBAR="#111821";PANEL="#161D26";PANEL2="#25303E";TEXT="#F4F7FB";MUTED="#AEBBC9";RED="#E83C54";GREEN="#75DCB1";AMBER="#FFC27A";BORDER="#293544"
 FONT=("Segoe UI" if os.name=="nt" else "DejaVu Sans",10)
 ASSETS=Path(__file__).parent/"assets"
@@ -34,6 +34,7 @@ class GuardApp:
         self.queue=queue.Queue(maxsize=256);self.cancel=threading.Event();self.worker=None;self.page=None;self.scan_running=False;self.update_running=False;self.closed=False;self.row_map={}
         self.nav={};self.release=None;self.update_status=tk.StringVar(value="Not checked yet");self.update_progress=tk.StringVar(value="");self.last_action=tk.StringVar(value="No recent update");self.engine_available=False;self.defender_available=False;self.update_kind=""
         self.monitor_running=False;self.monitor_cancel=threading.Event();self.monitor_roots=[];self.monitor_policy=tk.StringVar(value="notify");self.monitor_review=tk.BooleanVar(value=False);self.monitor_native=tk.BooleanVar(value=True);self.monitor_status=tk.StringVar(value="Folder monitoring off");self.monitor_detail=tk.StringVar(value="Choose folders to start monitoring.");self.monitor_notice=tk.StringVar(value="");self.monitor_alerts=monitor.read_alerts();self.monitor_events=0
+        self.web_store=web.ListStore(Path.home()/".threatintercept-guard"/"web-domains.txt");self.web_proxy=None;self.web_busy=False;self.web_last_block=0;self.web_bell=0.;self.web_footer=tk.StringVar(value="Web DNS proxy off");self.web_status=tk.StringVar(value="Local DNS proxy off");self.web_ip=tk.StringVar();self.web_name=tk.StringVar()
         self.create_shell()
         self.show("Overview")
         root.protocol("WM_DELETE_WINDOW",self.on_close)
@@ -57,10 +58,10 @@ class GuardApp:
         names=self.frame(brand,SIDEBAR);names.pack(side="left",fill="x",expand=True)
         self.label(names,"THREATINTERCEPT",8,RED,SIDEBAR,True).pack(anchor="w")
         self.label(names,"Guard",19,TEXT,SIDEBAR,True).pack(anchor="w")
-        for heading,items in (("PROTECTION",("Overview","Monitor","Scan","Results","Quarantine")),("INTELLIGENCE",("Updates","Privacy","History","Settings"))):
+        for heading,items in (("PROTECTION",("Overview","Monitor","Web","Scan","Results","Quarantine")),("INTELLIGENCE",("Updates","Privacy","History","Settings"))):
             self.label(self.sidebar,heading,8,MUTED,SIDEBAR,True).pack(anchor="w",padx=22,pady=(18,7))
             for title in items:
-                b=tk.Button(self.sidebar,text={"Overview":"Overview","Monitor":"Live protection","Scan":"Device scan","Results":"Threat findings","Quarantine":"Quarantine","Updates":"Updates","Privacy":"Privacy","History":"Activity","Settings":"Settings"}[title],bg=SIDEBAR,fg=MUTED,activebackground=PANEL2,activeforeground=TEXT,relief="flat",bd=0,anchor="w",padx=20,pady=9,font=(FONT[0],11),command=lambda t=title:self.show(t),cursor="hand2")
+                b=tk.Button(self.sidebar,text={"Overview":"Overview","Web":"Web protection","Monitor":"Live protection","Scan":"Device scan","Results":"Threat findings","Quarantine":"Quarantine","Updates":"Updates","Privacy":"Privacy","History":"Activity","Settings":"Settings"}[title],bg=SIDEBAR,fg=MUTED,activebackground=PANEL2,activeforeground=TEXT,relief="flat",bd=0,anchor="w",padx=20,pady=9,font=(FONT[0],11),command=lambda t=title:self.show(t),cursor="hand2")
                 b.pack(fill="x",padx=10,pady=1);self.nav[title]=b
         foot=self.frame(self.sidebar,SIDEBAR);foot.pack(side="bottom",fill="x",padx=22,pady=25)
         self.label(foot,"LOCAL-FIRST",8,GREEN,SIDEBAR,True).pack(anchor="w")
@@ -72,9 +73,10 @@ class GuardApp:
         tk.Label(self.top,textvariable=self.state,bg=PANEL2,fg=TEXT,padx=12,pady=8,font=(FONT[0],9,"bold")).pack(side="right")
         self.body=self.frame(self.main,BG);self.body.pack(fill="both",expand=True,padx=30,pady=(0,24))
         self.footer=self.frame(self.main,SIDEBAR);self.footer.pack(side="bottom",fill="x")
-        tk.Label(self.footer,textvariable=self.engine_text,bg=SIDEBAR,fg=MUTED,font=(FONT[0],9),anchor="w",padx=16,pady=8).pack(fill="x")
+        tk.Label(self.footer,textvariable=self.engine_text,bg=SIDEBAR,fg=MUTED,font=(FONT[0],9),anchor="w",padx=16,pady=8).pack(side="left",fill="x",expand=True)
+        tk.Label(self.footer,textvariable=self.web_footer,bg=SIDEBAR,fg=MUTED,font=(FONT[0],9),anchor="e",padx=16,pady=8).pack(side="right")
     def show(self,page):
-        self.page=page;self.header.configure(text={"Overview":"Security centre","Monitor":"Live protection","Scan":"Scan centre","Results":"Threat findings","History":"Activity"}.get(page,page))
+        self.page=page;self.header.configure(text={"Overview":"Security centre","Web":"Web protection","Monitor":"Live protection","Scan":"Scan centre","Results":"Threat findings","History":"Activity"}.get(page,page))
         for k,b in self.nav.items():b.configure(bg=PANEL2 if k==page else SIDEBAR,fg=TEXT if k==page else MUTED,font=(FONT[0],11,"bold" if k==page else "normal"))
         for child in self.body.winfo_children():child.destroy()
         getattr(self,"page_"+page.lower())()
@@ -84,6 +86,59 @@ class GuardApp:
         self.label(inner,title,14,TEXT,PANEL,True).pack(anchor="w")
         if subtitle:self.label(inner,subtitle,10,MUTED,PANEL,False,wraplength=730,justify="left").pack(anchor="w",pady=(8,0))
         return inner
+    def page_web(self):
+        c=self.card("Browser Guard","Live website and resource blocking in supported browsers, using a local malicious-domain list. Enable protection in the extension itself.")
+        ttk.Button(c,text="Get Firefox / Chrome Browser Guard",command=lambda:webbrowser.open(web.RELEASE)).pack(anchor="w",pady=8)
+        self.label(c,"Firefox: install the signed XPI. Chrome: unpack and load the extension in Developer mode.").pack(anchor="w")
+        c=self.card("Local DNS protection","Optional DNS-over-TLS proxy for compatible local DNS clients. It never changes system DNS, intercepts TLS, or replaces an existing VPN. Apps using other resolvers or encrypted DNS directly bypass this proxy.")
+        self.label(c,"Feed: CERT Polska Warning List").pack(anchor="w",pady=6)
+        self.web_label=self.label(c,"",wraplength=725,justify="left");self.web_label.pack(anchor="w")
+        ttk.Button(c,text="Refresh threat list",command=self.refresh_web_feed).pack(anchor="w",pady=6)
+        self.label(c,"Existing DNS-over-TLS resolver IP (IPv4 or IPv6)").pack(anchor="w")
+        ttk.Entry(c,textvariable=self.web_ip,width=46).pack(anchor="w",pady=3)
+        self.label(c,"Resolver TLS hostname (must match its certificate)").pack(anchor="w")
+        ttk.Entry(c,textvariable=self.web_name,width=46).pack(anchor="w",pady=3)
+        controls=self.frame(c);controls.pack(anchor="w",pady=8)
+        ttk.Button(controls,text="Start loopback DNS proxy",command=self.start_web).pack(side="left",padx=(0,8))
+        ttk.Button(controls,text="Stop proxy",command=self.stop_web).pack(side="left")
+        self.label(c,textvariable=self.web_status,wraplength=730,justify="left").pack(anchor="w")
+        self.refresh_web_status()
+    def refresh_web_feed(self):
+        if self.web_busy:return
+        self.web_busy=True;self.web_status.set("Fetching and validating feed over HTTPS…")
+        def run():
+            try:result=f"Validated {self.web_store.update():,} domains."
+            except Exception as e:result=f"Update failed; previous list retained: {e}"
+            self.queue.put(("web_feed",result))
+        threading.Thread(target=run,daemon=True).start()
+    def start_web(self):
+        if self.web_proxy:return
+        if not messagebox.askyesno("Start DNS proxy","Only DNS queries explicitly sent to this loopback proxy will be filtered. Allowed DNS requests go to the entered resolver using authenticated TLS, never plaintext. No system settings will change. Continue?"):return
+        try:
+            self.web_proxy=web.Proxy(web.Resolver(self.web_store,self.web_ip.get(),self.web_name.get()));self.web_last_block=0
+            self.web_status.set("Listening on 127.0.0.1:5354 (UDP/TCP). Configure compatible client explicitly.")
+        except Exception as e:self.web_status.set(f"Proxy not started: {e}")
+    def stop_web(self):
+        if self.web_proxy:self.web_proxy.close();self.web_proxy=None
+        self.web_status.set("Local DNS proxy off")
+    def refresh_web_status(self):
+        if self.web_proxy:
+            r=self.web_proxy.resolver
+            self.web_footer.set(f"Web DNS: {r.blocked:,} blocked • "+("current list" if self.web_store.ready() else "LIST STALE"))
+            if r.blocked>self.web_last_block:
+                self.web_last_block=r.blocked
+                if time.monotonic()-self.web_bell>10:
+                    self.web_bell=time.monotonic()
+                    try:self.root.bell()
+                    except tk.TclError:pass
+        else:self.web_footer.set("Web DNS proxy off")
+        if self.page!="Web" or not hasattr(self,"web_label") or not self.web_label.winfo_exists():return
+        state=f"{len(self.web_store.domains):,} domains • "+("current list" if self.web_store.ready() else "missing or stale list; refresh required (last validated list retained)")
+        if self.web_proxy:
+            r=self.web_proxy.resolver
+            state+=f" • {r.blocked:,} blocked / {r.forwarded:,} forwarded / {r.errors:,} errors"
+            if not self.web_store.ready():state+=" • list stale: using last validated list"
+        self.web_label.configure(text=state)
     def page_overview(self):
         # Actual state, not a fictional risk score. Scans are on demand and monitoring has limited coverage.
         hero_bg="#18232D"
@@ -475,7 +530,9 @@ class GuardApp:
             try:q=self.queue.get_nowait()
             except queue.Empty:break
             typ=q[0]
-            if typ=="engine":
+            if typ=="web_feed":
+                self.web_busy=False;self.web_status.set(q[1])
+            elif typ=="engine":
                 self.engine=q[1];self.engine_available=bool(self.engine.version);self.engine_text.set(self.engine.name+("  ·  "+self.engine.version if self.engine.version else "  ·  Install ClamAV for broad signature scanning"))
             elif typ=="defender_status":
                 d=q[1]
@@ -536,9 +593,12 @@ class GuardApp:
                 if action=="Signature update":self.probe_engine()
                 if action=="Defender definition update":threading.Thread(target=lambda:self.queue.put(("defender_status",core.defender_status())),daemon=True).start()
         if self.scan_running:self.stats_update()
-        self.refresh_overview()
+        self.refresh_overview();self.refresh_web_status()
         if not self.closed:self.root.after(100,self.drain)
     def on_close(self):
+        if self.web_proxy:
+            if not messagebox.askyesno("Stop DNS proxy","Closing Guard will stop the local DNS proxy. Change any clients that depend on it first. Close anyway?"):return
+            self.stop_web()
         if self.monitor_running:
             if messagebox.askyesno("Stop protection","Closing Guard stops its folder monitoring. Stop now?"):self.stop_monitor();messagebox.showinfo("Guard","Monitoring is stopping. Close Guard after it stops.")
             return
