@@ -4,7 +4,7 @@ Publisher hashes and extracted member digests were independently pinned.
 The vendor's user-consented freshclam initializes signed virus definitions.
 """
 from __future__ import annotations
-import contextlib, hashlib, json, os, platform, shutil, stat, subprocess, tarfile, tempfile, time, zipfile
+import contextlib, hashlib, json, os, platform, re, shutil, stat, subprocess, tarfile, tempfile, time, zipfile
 from pathlib import Path, PurePosixPath
 from . import core, updates
 
@@ -167,7 +167,7 @@ def defs_available():
     # signatures are loaded by the managed engine.
     allowed={"freshclam.dat"}|{n+"."+ext+suffix for n in ("main","daily","bytecode") for ext in ("cvd","cld") for suffix in ("",".sign")}
     for p in d.iterdir():
-        if p.name not in allowed or core.reparse(p.lstat()) or not p.is_file():return False
+        if (p.name not in allowed and not re.fullmatch(r"(?:main|daily|bytecode)-[0-9]{1,10}\.(?:cvd|cld)\.sign",p.name)) or core.reparse(p.lstat()) or not p.is_file():return False
     return all(any((d/(n+"."+ext)).is_file() and (d/(n+"."+ext)).stat().st_size>0 for ext in ("cvd","cld")) for n in ("main","daily"))
 
 def engine():

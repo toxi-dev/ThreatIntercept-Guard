@@ -268,7 +268,9 @@ def classify_sample(sample,p,mode,privacy):
         text_sample=sample.decode("utf-16","replace").encode("utf-8")
     if ext in {".ps1",".bat",".cmd",".sh",".py",".js",".vbs",".hta",".txt"} or kind.startswith(("Script","Text")):
         for label,pat in SUSPICIOUS.items():
-            if pat.search(text_sample):ev.append(label+" (context only; can be legitimate)")
+            if pat.search(text_sample):
+                advisory=kind=="Text-like data" and ext in {".yaml",".yml",".md",".rst",".json",".toml",".txt"}
+                ev.append(("Advisory: " if advisory else "")+label+" (context only; can be legitimate)")
     if privacy and os.name!="nt":
         if (p.name in {".env","id_rsa","id_ed25519","credentials.json"} or ext in {".key",".pem",".kdbx"}) and mode & 0o007:
             ev.append("Privacy review: name suggests sensitive material and other users have permission bits")
@@ -278,7 +280,7 @@ def classify_sample(sample,p,mode,privacy):
         counts=collections.Counter(sample)
         entropy=-sum((n/len(sample))*math.log2(n/len(sample)) for n in counts.values())
         if entropy>7.85 and kind.startswith(("Windows PE","DOS/Windows","ELF")):
-            ev.append("High sample entropy; may be packed/compressed (not a malware verdict)")
+            ev.append("Advisory: High sample entropy; may be packed/compressed (not a malware verdict)")
     return kind,ev
 def inspect_file(p,engine,cancel,privacy=False,intel_db=None):
     p=abs_path(p)
@@ -303,7 +305,7 @@ def inspect_file(p,engine,cancel,privacy=False,intel_db=None):
                 result=engine.scan(f,cancel,total);conf=result.status=="detected"
             if identity(os.fstat(f.fileno()))!=identity(start) or identity(p.lstat())!=identity(start):
                 return Finding(str(p),"incomplete",total,sha,kind,evidence=["File changed before the scan finished"],engine=engine.name)
-            review_evidence=bool(ev) or (bool(result.detail) and result.status!='unavailable')
+            review_evidence=any(not item.startswith('Advisory: ') for item in ev) or (bool(result.detail) and result.status!='unavailable')
             if result.detail:ev.append(result.detail)
             if intel_db is not None:
                 from .intel import matches
@@ -429,7 +431,7 @@ def hash_file(p):
     return h.hexdigest(),s
 def review_candidate(item):
     if item.status!="review" or item.confirmed or not item.sha256:return False
-    signal_prefix=("Local indicator match:","Executable header with document", "Double extension hides", "powershell encoded command", "download then execute pattern", "PowerShell in-memory execution pattern", "High sample entropy")
+    signal_prefix=("Local indicator match:","Executable header with document", "Double extension hides", "powershell encoded command", "download then execute pattern", "PowerShell in-memory execution pattern")
     return any(ev.startswith(signal_prefix) for ev in item.evidence) or bool(item.signature and item.signature.lower().startswith(("heuristics.","pua.")))
 def is_harmless_test(item):
     return item.sha256==EICAR_SHA or "eicar" in item.signature.lower()

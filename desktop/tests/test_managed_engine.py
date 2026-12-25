@@ -38,7 +38,7 @@ class ManagedEngineTests(unittest.TestCase):
     def test_definitions_not_ready_or_unapproved_custom_rules(self):
         self.assertFalse(m.defs_available())
         d=m.database_dir();d.mkdir(parents=True)
-        for n in ("main.cvd","daily.cld","daily.cld.sign","freshclam.dat"):(d/n).write_bytes(b"synthetic existence fixture")
+        for n in ("main.cvd","daily.cld","main-63.cvd.sign","daily-28221.cvd.sign","bytecode-339.cvd.sign","freshclam.dat"):(d/n).write_bytes(b"synthetic existence fixture")
         self.assertTrue(m.defs_available())
         (d/"untrusted.ndb").write_bytes(b"untrusted")
         self.assertFalse(m.defs_available())

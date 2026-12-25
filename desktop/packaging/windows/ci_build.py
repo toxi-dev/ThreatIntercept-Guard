@@ -4,7 +4,7 @@ import hashlib, importlib.metadata, json, os, pathlib, queue, shutil, signal, sq
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 PACK=ROOT/'packaging/windows'
 EXPECTED_RELEASE='0.3.6'
-EXPECTED_SOURCE_ZIP_SHA='78bba96109438daf7f5d3c32a114010186c31744c9314d0e111afebafb08a0f4'
+EXPECTED_SOURCE_ZIP_SHA='157c04a0c96b95d6cac8491cabe6345f7ee7066c074b67bf4dac8e7f5788f8da'
 NOTICE_SHA='d13b28e4133266ee0409dc12652b9f3e949591a24c1267d563b6297cabf72a2f'
 PYI='6.22.3'
 EXACT_NAMES=('LibTomMath-LICENSE.txt','OpenSSL-3.5.9-LICENSE.txt','PyInstaller-COPYING.txt','Python-3.14.10-LICENSE.txt','SQLite-public-domain-notice.txt','Tcl-Tk-license.terms','zlib-1.3.2-LICENSE.txt')
