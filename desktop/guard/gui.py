@@ -88,13 +88,13 @@ class GuardApp:
         return inner
     def page_link(self):
         c=self.card("Inspect a suspicious link","Paste a website address. Guard checks the real destination against your local warning list and identifies caution signals without opening the website.")
-        value=tk.StringVar()
+        value=self.link_input=tk.StringVar()
         entry=ttk.Entry(c,textvariable=value,width=72);entry.pack(fill="x",pady=(14,8))
-        result=tk.StringVar(value="Enter an HTTP(S) link or hostname.")
+        result=self.link_result=tk.StringVar(value="Enter an HTTP(S) link or hostname.")
         def inspect():
             try:result.set(web.inspect_link(value.get(),self.web_store))
             except ValueError as e:result.set(str(e))
-        ttk.Button(c,text="Check link without visiting",style="Accent.TButton",command=inspect).pack(anchor="w",pady=(0,12))
+        self.link_check_button=ttk.Button(c,text="Check link without visiting",style="Accent.TButton",command=inspect);self.link_check_button.pack(anchor="w",pady=(0,12))
         entry.bind("<Return>",lambda _e:inspect())
         self.label(c,textvariable=result,wraplength=730,justify="left").pack(anchor="w",fill="x",pady=8)
         self.label(c,"A warning is not proof of malicious activity. A no-match result is not proof of safety.",9,MUTED,wraplength=730,justify="left").pack(anchor="w",pady=(8,0))

@@ -9,8 +9,10 @@ def self_test(report):
         base=Path(tmp);core.STATE=base/"state";fixture=base/"fixture.txt";fixture.write_text("Harmless packaged smoke test")
         errors=[];gui.messagebox.showerror=lambda *a,**k:errors.append(str(a));gui.messagebox.showwarning=lambda *a,**k:errors.append(str(a))
         root=tk.Tk();root.withdraw();app=gui.GuardApp(root);root.withdraw()
-        for page in ("Monitor","Scan","Results","Quarantine","Privacy","History","Updates","Settings","Overview"):
+        for page in ("Monitor","Link","Scan","Results","Quarantine","Privacy","History","Updates","Settings","Overview"):
             app.show(page);root.update_idletasks();root.update()
+        app.show("Link");app.link_input.set("http://identity@safe.example:8080");app.link_check_button.invoke();root.update()
+        assert all(x in app.link_result.get() for x in ("Destination: safe.example","before @","Plain HTTP","Non-default port")),app.link_result.get()
         app.history_enabled.set(False);app.selected_roots=[fixture];app.start("custom")
         end=time.monotonic()+20
         while app.scan_running and time.monotonic()<end:
