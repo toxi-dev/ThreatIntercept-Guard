@@ -46,8 +46,8 @@ import java.util.concurrent.Executors;
 
 /** Local, explicitly enabled OS network counters. No VPN, packet capture, DNS requests or upload. */
 final class NetworkPanel implements AutoCloseable {
-    private static final int CARD=0xff16202b, WHITE=0xfff3f6fb, MUTED=0xffaeb9ca, BORDER=0xff2b394b,
-            TEAL=0xff78dac6, BLUE=0xff82b6ff, AMBER=0xffffc27a, ACCENT=0xffe33c54;
+    private static final int CARD=GuardUi.CARD, WHITE=GuardUi.WHITE, MUTED=GuardUi.MUTED, BORDER=GuardUi.BORDER,
+            TEAL=GuardUi.GREEN, BLUE=0xff9bbcff, AMBER=GuardUi.AMBER, ACCENT=GuardUi.RED;
     private static final long SAMPLE_MS=2000L, DAY=86_400_000L, HISTORY_COOLDOWN_MS=30_000L;
     private static final int MAX_BUCKETS=4096, MAX_UID_ROWS=8;
     private final Activity a;
@@ -81,6 +81,15 @@ final class NetworkPanel implements AutoCloseable {
         label(webCard,"Checks the domain locally against CERT Polska’s warning list without opening the website. May miss threats. This does not intercept device traffic or replace Private DNS or VPN.",13,MUTED,false);
         android.widget.EditText address=new android.widget.EditText(a);
         address.setTextColor(WHITE);address.setHintTextColor(MUTED);address.setHint("Paste a URL or domain");address.setSingleLine(true);address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        address.setBackground(GuardUi.surface(a,GuardUi.INSET,12,BORDER));address.setPadding(dp(13),dp(10),dp(13),dp(10));address.setMinHeight(dp(52));address.setTextSize(15);
+        address.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        address.setOnEditorActionListener((v,action,event)->{
+            if(action==android.view.inputmethod.EditorInfo.IME_ACTION_DONE){
+                android.view.inputmethod.InputMethodManager ime=(android.view.inputmethod.InputMethodManager)a.getSystemService(Context.INPUT_METHOD_SERVICE);
+                if(ime!=null)ime.hideSoftInputFromWindow(v.getWindowToken(),0);
+            }
+            return false;
+        });
         webCard.addView(address,new LinearLayout.LayoutParams(-1,-2));
         TextView webStatus=label(webCard,"Loading local list…",14,WHITE,true);
         web=new WebCheckPanel(a,webStatus,address);
@@ -142,9 +151,9 @@ final class NetworkPanel implements AutoCloseable {
         GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(dp(radius));if(border!=0)g.setStroke(dp(1),border);return g;
     }
     private LinearLayout panel(LinearLayout parent,String name,int color) {
-        LinearLayout l=column();l.setBackground(surface(CARD,16,BORDER));l.setPadding(dp(16),dp(13),dp(16),dp(15));
+        LinearLayout l=column();l.setBackground(GuardUi.surface(a,CARD,18,BORDER));l.setPadding(dp(16),dp(15),dp(16),dp(16));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(12);parent.addView(l,p);
-        TextView cap=label(l,name,11,color,true);cap.setLetterSpacing(.10f);cap.setPadding(0,0,0,dp(8));return l;
+        TextView cap=label(l,name,11,color,true);cap.setLetterSpacing(.10f);if(Build.VERSION.SDK_INT>=28)cap.setAccessibilityHeading(true);cap.setPadding(0,0,0,dp(8));return l;
     }
     private TextView label(LinearLayout parent,String val,int size,int color,boolean bold) {
         TextView v=new TextView(a);v.setText(val);v.setTextSize(size);v.setTextColor(color);v.setLineSpacing(dp(2),1f);
@@ -152,16 +161,13 @@ final class NetworkPanel implements AutoCloseable {
         parent.addView(v,new LinearLayout.LayoutParams(-1,-2));return v;
     }
     private LinearLayout metric(LinearLayout row,String name,int color) {
-        LinearLayout l=column();l.setPadding(dp(10),dp(8),dp(10),dp(8));l.setBackground(surface(0xff101923,11,0));
+        LinearLayout l=column();l.setPadding(dp(10),dp(8),dp(10),dp(8));l.setBackground(GuardUi.surface(a,GuardUi.INSET,12,0));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(0,dp(4),dp(5),dp(8));row.addView(l,p);
         label(l,name,11,color,true);return l;
     }
     private Button button(LinearLayout parent,String text,boolean primary,Runnable action) {
-        Button b=new Button(a);b.setAllCaps(false);b.setText(text);b.setTextColor(WHITE);b.setTextSize(15);
-        b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));b.setBackground(new RippleDrawable(
-                ColorStateList.valueOf(0x35ffffff),surface(primary?ACCENT:0xff253244,10,0),null));
-        b.setOnClickListener(v->action.run());LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(48));
-        p.topMargin=dp(7);parent.addView(b,p);return b;
+        Button b=GuardUi.button(a,text,primary,action);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
+        p.topMargin=dp(8);parent.addView(b,p);return b;
     }
 
     /** Called from the containing Activity's navigation and pause/resume hooks. */
