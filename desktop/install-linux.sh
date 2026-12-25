@@ -7,9 +7,9 @@ python3 - <<'PY'
 from pathlib import Path
 import shutil, os
 source=Path.cwd()
-dest=Path.home()/'.local/share/threatintercept-guard/0.3.4'
+dest=Path.home()/'.local/share/threatintercept-guard/0.3.5'
 if dest.exists():
- print('Version 0.3.4 already present:',dest)
+ print('Version 0.3.5 already present:',dest)
 else:
  dest.parent.mkdir(parents=True,exist_ok=True)
  shutil.copytree(source,dest,ignore=shutil.ignore_patterns('*.pyc','__pycache__','*.zip','*.tar.gz'))

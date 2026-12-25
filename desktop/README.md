@@ -1,4 +1,4 @@
-# ThreatIntercept Guard 0.3.4
+# ThreatIntercept Guard 0.3.5
 
 0.3.1 redesign: native security centre with live protection status, quick/full/custom scan shortcuts, separated last-scan metrics and grouped security modules. No engine, monitoring, quarantine or permission defaults changed.
 
@@ -102,3 +102,6 @@ Optional while-open auto-refresh, every 24h after success and retry after an hou
 ## 0.3.4 protection coverage
 
 The overview distinguishes pending files, limited engine/inspection coverage, and an old coverage reading from a completed observation cycle. Newly imported local intelligence re-evaluates unchanged observed files without changing the selected remediation policy. The Threats & quarantine card opens monitoring alerts.
+
+## 0.3.5 local link checker
+Use the Link checker page to inspect destinations and note suspicious URL characteristics without visiting or uploading a URL. An indicator or heuristic is not proof; a no-match verdict is not a safety guarantee.
