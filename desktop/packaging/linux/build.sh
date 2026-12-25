@@ -10,14 +10,14 @@ export PYTHONDONTWRITEBYTECODE=1
 "$PY" -m unittest discover -s tests -v
 "$PY" tests/qualify_official_engine.py
 mkdir -p release-output
-GUARD_UI_SCREENSHOT="$PWD/release-output/Guard-0.3.7-desktop.png" xvfb-run -a -s '-screen 0 1280x900x24' "$PY" tests/ui_smoke.py
+GUARD_UI_SCREENSHOT="$PWD/release-output/Guard-0.3.8-desktop.png" xvfb-run -a -s '-screen 0 1280x900x24' "$PY" tests/ui_smoke.py
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 export PYINSTALLER_CONFIG_DIR="$work/cache"
 common=(--noconfirm --clean --onedir --noupx --distpath "$work/dist" --workpath "$work/work" --specpath "$work/spec")
 "$PY" -m PyInstaller "${common[@]}" --name ThreatInterceptGuard --add-data "$PWD/guard/assets:guard/assets" Guard.pyw
 "$PY" -m PyInstaller "${common[@]}" --name ThreatInterceptGuardCLI --add-data "$PWD/guard/assets:guard/assets" GuardCLI.py
-folder="$work/ThreatIntercept-Guard-0.3.7-Linux-x64"
+folder="$work/ThreatIntercept-Guard-0.3.8-Linux-x64"
 mkdir -p "$folder/CLI" "$folder/licenses"
 cp -a "$work/dist/ThreatInterceptGuard/." "$folder/"
 cp -a "$work/dist/ThreatInterceptGuardCLI/." "$folder/CLI/"
@@ -25,7 +25,7 @@ cp LICENSE "$folder/"
 cp README.md "$folder/User-guide.md"
 cp BUILD-MANIFEST.json "$folder/Source-build-manifest.json"
 cat > "$folder/README.txt" <<'NOTICE'
-ThreatIntercept Guard 0.3.7 — Linux x64 standalone
+ThreatIntercept Guard 0.3.8 — Linux x64 standalone
 Extract the whole archive and run ./ThreatInterceptGuard (CLI/ThreatInterceptGuardCLI for terminal).
 Built on Ubuntu 24.04 x64 with glibc 2.39. Other distros may require the portable Python source alternative.
 Guard scans accessible files only. Live monitoring is opt-in. Keep OS protection enabled. The managed official ClamAV engine and definitions can be installed from Guard with your consent. Until ready, signature coverage is limited.
@@ -55,10 +55,10 @@ for name in ("pyinstaller","altgraph","packaging","pyinstaller-hooks-contrib","s
 PY
 # An actual frozen launch, isolated from the runner's home, with no scan started.
 mkdir -p "$work/qa-home"
-env HOME="$work/qa-home" "$folder/CLI/ThreatInterceptGuardCLI" --version | grep '0.3.7'
+env HOME="$work/qa-home" "$folder/CLI/ThreatInterceptGuardCLI" --version | grep '0.3.8'
 xvfb-run -a -s '-screen 0 1280x900x24' bash -c 'env HOME="$1" "$2" & p=$!; sleep 4; kill -0 "$p"; kill "$p"; wait "$p" || true' _ "$work/qa-home" "$folder/ThreatInterceptGuard"
 (cd "$folder"; find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt; sha256sum -c SHA256SUMS.txt >/dev/null)
-archive="ThreatIntercept-Guard-0.3.7-Linux-x64-standalone.tar.gz"
+archive="ThreatIntercept-Guard-0.3.8-Linux-x64-standalone.tar.gz"
 tar -C "$work" -czf "release-output/$archive" "$(basename "$folder")"
 (cd release-output; sha256sum "$archive" > "$archive.sha256")
 # Portable source install archive, exact manifest covered files only.
@@ -66,7 +66,7 @@ tar -C "$work" -czf "release-output/$archive" "$(basename "$folder")"
 import json,tarfile,pathlib
 base=pathlib.Path('.')
 names=list(json.loads((base/'BUILD-MANIFEST.json').read_text())['source_sha256'])+['BUILD-MANIFEST.json','SOURCE-SHA256SUMS.txt']
-with tarfile.open('release-output/ThreatIntercept-Guard-0.3.7-Linux-portable.tar.gz','w:gz') as tar:
- for name in sorted(names):tar.add(base/name,arcname='ThreatIntercept-Guard-0.3.7/'+name)
+with tarfile.open('release-output/ThreatIntercept-Guard-0.3.8-Linux-portable.tar.gz','w:gz') as tar:
+ for name in sorted(names):tar.add(base/name,arcname='ThreatIntercept-Guard-0.3.8/'+name)
 PY
-(cd release-output; sha256sum ThreatIntercept-Guard-0.3.7-Linux-portable.tar.gz > ThreatIntercept-Guard-0.3.7-Linux-portable.tar.gz.sha256)
+(cd release-output; sha256sum ThreatIntercept-Guard-0.3.8-Linux-portable.tar.gz > ThreatIntercept-Guard-0.3.8-Linux-portable.tar.gz.sha256)

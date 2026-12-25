@@ -111,6 +111,27 @@ def exercise():
                 subprocess.run(["import","-window","root",os.environ["GUARD_UI_SCREENSHOT"]],check=True)
             assert not errors,errors
             print("PASS: native Tk navigation, real dashboard state and empty-history wording")
+            if os.name=="nt":
+                # Real GUI entry point: one consent, safe monitoring stop, managed
+                # download, direct handoff. No folder picker or execution of fixture.
+                app.monitor_running=True;app.monitor_cancel.clear()
+                release={"version":"0.3.9","version_code":12,"platform":"windows-x64","available":True,
+                         "artifact":{"name":"ThreatIntercept-Guard-0.3.9-Windows-x64-Setup.exe","size":100}}
+                staged=Path(home)/release["artifact"]["name"]
+                app.release=release;app.show("Updates")
+                with patch("guard.gui.updates.windows_update_artifact",return_value=release["artifact"]),patch("guard.gui.updates.stage_windows_installer",return_value=staged) as download,patch("guard.gui.updates.launch_windows_installer") as handoff,patch("guard.gui.filedialog.askdirectory",side_effect=AssertionError("Windows update opened a folder picker")),patch("guard.gui.messagebox.askyesno",return_value=True),patch.object(root,"destroy") as close:
+                    app.download_update()
+                    assert app.monitor_cancel.is_set() and app.install_request is release
+                    assert not download.called
+                    app.queue.put(("monitor","stopped",{"scanned":0,"alerts":0}))
+                    deadline=time.monotonic()+8
+                    while not app.closed and time.monotonic()<deadline:
+                        root.update();time.sleep(.03)
+                    assert app.closed and close.called,errors
+                    assert download.call_count==1 and handoff.call_count==1
+                    assert handoff.call_args.args==(staged,release)
+                print("PASS: native Windows GUI update consent, monitor stops before download, installer handoff and close.")
+
         finally:
             if "app" in locals():app.closed=True
             root.destroy()

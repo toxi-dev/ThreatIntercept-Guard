@@ -1,4 +1,4 @@
-"""Signed publisher release-check and verified download, never executes an update."""
+"""Signed publisher release-check, verified download and consented Windows installer handoff."""
 from __future__ import annotations
 import base64, datetime, hashlib, hmac, json, os, platform, re, stat, tempfile, urllib.parse, urllib.request
 from pathlib import Path
@@ -131,3 +131,88 @@ def verified_download(artifact,directory,cancel,hosts,progress=lambda a,b:None,o
             raise ValueError('Downloaded package changed after save; do not install it')
         return target
     finally:tmpp.unlink(missing_ok=True)
+
+
+def windows_update_artifact(release):
+    """Only a newer exact official Windows Setup EXE may enter the install flow."""
+    if platform_key()!="windows-x64" or core.elevated():
+        raise ValueError("Install updates in Guard as your normal Windows user (not as administrator).")
+    if not isinstance(release,dict) or release.get("platform")!="windows-x64" or release.get("available") is not True:
+        raise ValueError("No verified newer Windows release.")
+    ver=release.get("version")
+    code=release.get("version_code")
+    if version(ver)<=version(__version__) or type(code) is not int or code<=release_config.VERSION_CODE:
+        raise ValueError("Refusing a same-version or older installer.")
+    a=release["artifact"]
+    name=f"ThreatIntercept-Guard-{ver}-Windows-x64-Setup.exe"
+    if a.get("name")!=name or a.get("url")!=release_config.PUBLISHER_RELEASE_ROOT+f"v{ver}/"+name:
+        raise ValueError("This release is not the official Windows installer.")
+    if release_asset(a["url"],release_config.ALLOWED_HOSTS)!=name or type(a.get("size")) is not int or not 1<=a["size"]<=MAX_ARTIFACT or not isinstance(a.get("sha256"),str) or not re.fullmatch(r"[a-f0-9]{64}",a["sha256"]):
+        raise ValueError("Invalid signed installer metadata.")
+    return a
+
+def private_update_dir(p,create=True):
+    p=core.abs_path(p)
+    for d in (p,*p.parents):
+        if d.exists() or d.is_symlink():
+            st=d.lstat()
+            if core.reparse(st) or not stat.S_ISDIR(st.st_mode):
+                raise ValueError("Linked update storage refused.")
+    if create:p=core.ensure_private_dir(p)
+    elif not p.is_dir():raise ValueError("Update directory does not exist.")
+    if os.name=="nt" and not core.windows_owned_by_current_user(p):
+        raise PermissionError("Update directory ownership or private-write permissions could not be verified.")
+    return p
+
+def stage_windows_installer(release,cancel,progress=lambda a,b:None,opener=open_https):
+    a=windows_update_artifact(release)
+    root=private_update_dir(core.STATE)
+    storage=private_update_dir(root/"updates")
+    stage=private_update_dir(Path(tempfile.mkdtemp(prefix="install-",dir=storage)))
+    try:
+        return verified_download(a,stage,cancel,release_config.ALLOWED_HOSTS,progress,opener)
+    except BaseException:
+        # Only the unique private staging directory created by this call, never old versions.
+        try:stage.rmdir()
+        except OSError:pass
+        raise
+
+def verified_installer_file(path,release):
+    a=windows_update_artifact(release)
+    p=core.abs_path(path);root=core.abs_path(core.STATE/"updates")
+    if p.parent.parent!=root or not p.parent.name.startswith("install-") or p.name!=a["name"]:
+        raise ValueError("Installer is not in Guard's managed staging location.")
+    for d in (root.parent,root,p.parent):private_update_dir(d,create=False)
+    if any(core.reparse(d.lstat()) for d in (p,*p.parents)):
+        raise ValueError("Linked installer refused.")
+    if not core.windows_owned_by_current_user(p):raise PermissionError("Installer ownership or write ACL could not be verified.")
+    digest,s=core.hash_file(p)
+    if s.st_nlink!=1 or s.st_size!=a["size"] or not hmac.compare_digest(digest,a["sha256"]):
+        raise ValueError("Installer no longer matches the signed release.")
+    with core.regular_open(p)[0] as f:
+        if f.read(2)!=b"MZ":raise ValueError("Verified download is not a Windows EXE.")
+    return p
+
+def launch_windows_installer(path,release):
+    """Launch only the freshly reverified staged EXE, after explicit user consent.
+    Hold the file against write/delete races through CreateProcess; no shell or
+    auto-elevation. The installer performs the user-approved update and restarts.
+    """
+    import ctypes, subprocess
+    from ctypes import wintypes
+    if os.name!="nt":raise ValueError("Windows installer handoff is Windows-only.")
+    p=core.abs_path(path)
+    k=ctypes.WinDLL("kernel32",use_last_error=True)
+    create=k.CreateFileW
+    create.argtypes=[wintypes.LPCWSTR,wintypes.DWORD,wintypes.DWORD,ctypes.c_void_p,wintypes.DWORD,wintypes.DWORD,wintypes.HANDLE]
+    create.restype=wintypes.HANDLE
+    close=k.CloseHandle
+    close.argtypes=[wintypes.HANDLE];close.restype=wintypes.BOOL
+    with core.pin_parents(p,True):
+        h=create(str(p),0x80000000,1,None,3,0x00200000,None)
+        if h in (None,ctypes.c_void_p(-1).value):raise OSError("Cannot pin staged installer; try the download again.")
+        try:
+            p=verified_installer_file(p,release)
+            return subprocess.Popen([str(p),"/SILENT","/NORESTART","/SP-","/GUARDUPDATE=1"],
+                                    cwd=str(p.parent),shell=False,close_fds=True)
+        finally:close(h)

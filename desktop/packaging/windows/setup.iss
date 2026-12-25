@@ -45,4 +45,16 @@ Name: "{group}\ThreatIntercept Guard"; Filename: "{app}\ThreatInterceptGuard.exe
 Name: "{group}\Uninstall ThreatIntercept Guard"; Filename: "{uninstallexe}"
 
 [Run]
-Filename: "{app}\ThreatInterceptGuard.exe"; WorkingDir: "{app}"; Description: "Launch ThreatIntercept Guard"; Flags: nowait postinstall skipifsilent unchecked
+Filename: "{app}\ThreatInterceptGuard.exe"; WorkingDir: "{app}"; Flags: nowait; Check: IsGuardUpdate
+Filename: "{app}\ThreatInterceptGuard.exe"; WorkingDir: "{app}"; Description: "Launch ThreatIntercept Guard"; Flags: nowait postinstall skipifsilent unchecked; Check: IsManualInstall
+
+[Code]
+function IsGuardUpdate(): Boolean;
+begin
+  Result := ExpandConstant('{param:GUARDUPDATE|0}') = '1';
+end;
+
+function IsManualInstall(): Boolean;
+begin
+  Result := not IsGuardUpdate();
+end;

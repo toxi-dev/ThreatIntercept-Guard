@@ -88,12 +88,12 @@ jobs:
       - name: Upload qualified installer, portable package and checksums (no GitHub Release)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ThreatIntercept-Guard-0.3.7-Windows-x64-qualified
+          name: ThreatIntercept-Guard-0.3.8-Windows-x64-qualified
           path: |
-            desktop/release-output/ThreatIntercept-Guard-0.3.7-Windows-x64-standalone.zip
-            desktop/release-output/ThreatIntercept-Guard-0.3.7-Windows-x64-standalone.zip.sha256
-            desktop/release-output/ThreatIntercept-Guard-0.3.7-Windows-x64-Setup.exe
-            desktop/release-output/ThreatIntercept-Guard-0.3.7-Windows-x64-Setup.exe.sha256
+            desktop/release-output/ThreatIntercept-Guard-0.3.8-Windows-x64-standalone.zip
+            desktop/release-output/ThreatIntercept-Guard-0.3.8-Windows-x64-standalone.zip.sha256
+            desktop/release-output/ThreatIntercept-Guard-0.3.8-Windows-x64-Setup.exe
+            desktop/release-output/ThreatIntercept-Guard-0.3.8-Windows-x64-Setup.exe.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 14

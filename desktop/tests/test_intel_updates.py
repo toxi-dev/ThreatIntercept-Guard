@@ -58,23 +58,23 @@ class UpdateTests(unittest.TestCase):
         payload=json.dumps(obj,separators=(',',':')).encode();sig=subprocess.run([self.exe,'dgst','-sha256','-sign',str(self.key)],input=payload,capture_output=True,check=True).stdout
         return json.dumps({'payload_b64':base64.b64encode(payload).decode(),'signature_b64':base64.b64encode(sig).decode()}).encode()
     def payload(self):
-        return {'schema':1,'product':'ThreatIntercept Guard','platform':'linux-x64','version':'0.3.8','version_code':11,'asset_url':release_config.PUBLISHER_RELEASE_ROOT+'v0.3.8/ThreatIntercept-Guard-0.3.8-Linux-x64.tar.gz','sha256':hashlib.sha256(b'harmless package').hexdigest(),'size':len(b'harmless package')}
+        return {'schema':1,'product':'ThreatIntercept Guard','platform':'linux-x64','version':'0.3.9','version_code':12,'asset_url':release_config.PUBLISHER_RELEASE_ROOT+'v0.3.9/ThreatIntercept-Guard-0.3.9-Linux-x64.tar.gz','sha256':hashlib.sha256(b'harmless package').hexdigest(),'size':len(b'harmless package')}
     def parse(self,data):return updates.decode_envelope(data,self.n,65537,release_config.ALLOWED_HOSTS,expected_platform='linux-x64')
     def test_signed_valid_signature(self):
-        r=self.parse(self.sign(self.payload()));self.assertTrue(r['available']);self.assertEqual(r['version'],'0.3.8')
+        r=self.parse(self.sign(self.payload()));self.assertTrue(r['available']);self.assertEqual(r['version'],'0.3.9')
     def test_windows_installer_manifest(self):
-        obj=self.payload();obj.update(platform="windows-x64",asset_url=release_config.PUBLISHER_RELEASE_ROOT+"v0.3.8/ThreatIntercept-Guard-0.3.8-Windows-x64-Setup.exe")
+        obj=self.payload();obj.update(platform="windows-x64",asset_url=release_config.PUBLISHER_RELEASE_ROOT+"v0.3.9/ThreatIntercept-Guard-0.3.9-Windows-x64-Setup.exe")
         result=updates.decode_envelope(self.sign(obj),self.n,65537,release_config.ALLOWED_HOSTS,expected_platform="windows-x64")
         self.assertTrue(result["available"]);self.assertTrue(result["artifact"]["name"].endswith("-Setup.exe"))
     def test_tampering_rejected(self):
         a=json.loads(self.sign(self.payload()));p=self.payload();p['size']=100; a['payload_b64']=base64.b64encode(json.dumps(p).encode()).decode()
         with self.assertRaises(ValueError):self.parse(json.dumps(a).encode())
     def test_strict_policy(self):
-        for key,value in [('version','0.1.0'),('version_code',1),('size',0),('size',True),('platform','windows-x64'),('asset_url','https://example.org/a.zip'),('asset_url','https://github.com/other/repo/releases/download/v1/ThreatIntercept-Guard-0.3.8-Linux.tar.gz'),('sha256','not-hash')]:
+        for key,value in [('version','0.1.0'),('version_code',1),('size',0),('size',True),('platform','windows-x64'),('asset_url','https://example.org/a.zip'),('asset_url','https://github.com/other/repo/releases/download/v1/ThreatIntercept-Guard-0.3.9-Linux.tar.gz'),('sha256','not-hash')]:
             obj=self.payload();obj[key]=value
             with self.subTest(key=key,value=value),self.assertRaises(ValueError):self.parse(self.sign(obj))
     def test_current_version(self):
-        p=self.payload();p['version']='0.3.7';p['version_code']=10;p['asset_url']=p['asset_url'].replace('0.3.8','0.3.7')
+        p=self.payload();p['version']='0.3.8';p['version_code']=11;p['asset_url']=p['asset_url'].replace('0.3.9','0.3.8')
         self.assertFalse(self.parse(self.sign(p))['available'])
     def test_download_correct_and_collision(self):
         art=self.parse(self.sign(self.payload()))['artifact']
@@ -88,6 +88,29 @@ class UpdateTests(unittest.TestCase):
             for b in (b'wrong',b'x'*len(b'harmless package'),b'x'*100):
                 with self.assertRaises(ValueError):updates.verified_download(art,tmp,threading.Event(),release_config.ALLOWED_HOSTS,opener=lambda *a:io.BytesIO(b))
                 self.assertEqual(list(Path(tmp).iterdir()),[])
+    def test_windows_managed_installer_validation(self):
+        obj=self.payload()
+        obj.update(platform="windows-x64",
+                   asset_url=release_config.PUBLISHER_RELEASE_ROOT+"v0.3.9/ThreatIntercept-Guard-0.3.9-Windows-x64-Setup.exe")
+        binary=b"MZ harmless installer fixture"
+        obj.update(size=len(binary),sha256=hashlib.sha256(binary).hexdigest())
+        release=updates.decode_envelope(self.sign(obj),self.n,65537,release_config.ALLOWED_HOSTS,expected_platform="windows-x64")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(core,"STATE",Path(tmp)/"state"), patch.object(updates,"platform_key",return_value="windows-x64"), patch.object(core,"elevated",return_value=False), patch.object(core,"windows_owned_by_current_user",return_value=True):
+            staged=updates.stage_windows_installer(release,threading.Event(),opener=lambda *a:io.BytesIO(binary))
+            self.assertEqual(staged.read_bytes(),binary)
+            self.assertEqual(updates.verified_installer_file(staged,release),staged)
+            self.assertTrue(staged.parent.name.startswith("install-"))
+            # Never execute changed installers, outside paths, portable ZIPs or a same-version package.
+            staged.write_bytes(b"MZ modified installer")
+            with self.assertRaises(ValueError):updates.verified_installer_file(staged,release)
+            outside=Path(tmp)/staged.name;outside.write_bytes(binary)
+            with self.assertRaises(ValueError):updates.verified_installer_file(outside,release)
+            bad=dict(release,available=False)
+            with self.assertRaises(ValueError):updates.stage_windows_installer(bad,threading.Event(),opener=lambda *a:io.BytesIO(binary))
+            bad=dict(release,artifact=dict(release["artifact"],name="ThreatIntercept-Guard-0.3.9-Windows-x64.zip"))
+            with self.assertRaises(ValueError):updates.stage_windows_installer(bad,threading.Event(),opener=lambda *a:io.BytesIO(binary))
+            with patch.object(core,"elevated",return_value=True),self.assertRaises(ValueError):updates.windows_update_artifact(release)
+
     def test_download_cancel(self):
         art=self.parse(self.sign(self.payload()))['artifact'];c=threading.Event();c.set()
         with tempfile.TemporaryDirectory() as tmp:

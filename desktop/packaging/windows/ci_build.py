@@ -3,8 +3,8 @@ from __future__ import annotations
 import hashlib, importlib.metadata, json, os, pathlib, queue, shutil, signal, sqlite3, ssl, struct, subprocess, sys, tempfile, threading, time, tkinter, zipfile
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 PACK=ROOT/'packaging/windows'
-EXPECTED_RELEASE='0.3.7'
-EXPECTED_SOURCE_ZIP_SHA='e8971d014872eb90a6a506ad58c9b6c8d1749f8a3a813dbc99c6dcfca335f079'
+EXPECTED_RELEASE='0.3.8'
+EXPECTED_SOURCE_ZIP_SHA='5ceb1265fdb0d83b4dda8c1b7a49847e207f6f3ca5895ab94fa6989494284470'
 NOTICE_SHA='d13b28e4133266ee0409dc12652b9f3e949591a24c1267d563b6297cabf72a2f'
 PYI='6.22.3'
 EXACT_NAMES=('LibTomMath-LICENSE.txt','OpenSSL-3.5.9-LICENSE.txt','PyInstaller-COPYING.txt','Python-3.14.10-LICENSE.txt','SQLite-public-domain-notice.txt','Tcl-Tk-license.terms','zlib-1.3.2-LICENSE.txt')
@@ -13,7 +13,7 @@ def sha(p):return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
 def run(args,**kw):return subprocess.run([str(x) for x in args],cwd=ROOT,check=True,timeout=120,**kw)
 def verify_source():
     manifest=json.loads((ROOT/'BUILD-MANIFEST.json').read_text(encoding='utf-8'))
-    if manifest['version']!=EXPECTED_RELEASE or manifest['version_code']!=10:raise RuntimeError('Unexpected source version')
+    if manifest['version']!=EXPECTED_RELEASE or manifest['version_code']!=11:raise RuntimeError('Unexpected source version')
     for name,digest in manifest['source_sha256'].items():
         f=(ROOT/name).resolve()
         if not f.is_relative_to(ROOT) or sha(f)!=digest:raise RuntimeError('Source file digest mismatch: '+name)
@@ -78,7 +78,7 @@ def qualify_frozen(gui,cli,work):
 
 def package(gui,cli,manifest):
     output=ROOT/'release-output';output.mkdir(exist_ok=True)
-    archive=output/'ThreatIntercept-Guard-0.3.7-Windows-x64-standalone.zip';folder='ThreatIntercept-Guard-0.3.7-Windows-x64';notices=PACK/'runtime-licenses.zip'
+    archive=output/'ThreatIntercept-Guard-0.3.8-Windows-x64-standalone.zip';folder='ThreatIntercept-Guard-0.3.8-Windows-x64';notices=PACK/'runtime-licenses.zip'
     if sha(notices)!=NOTICE_SHA:raise RuntimeError('Runtime notice archive digest mismatch')
     entries={}
     for base,prefix in ((gui,''),(cli,'CLI/')):
@@ -93,8 +93,8 @@ def package(gui,cli,manifest):
     if not license_actual.is_file():raise RuntimeError('Actual Python runtime license missing')
     license_data['licenses/Python-3.14.10-LICENSE.txt']=license_actual.read_bytes()
     license_data['licenses/zlib-ng-LICENSE.txt']=(PACK/'zlib-ng-LICENSE.txt').read_bytes()
-    readme='''ThreatIntercept Guard 0.3.7 — Windows x64 standalone\n\nExtract everything. Double-click ThreatInterceptGuard.exe; CLI is under CLI/. No Python install required. This is unsigned Windows distribution software; verify the official signed release manifest and checksum; do not disable Defender.\n\nContinuous whole-accessible-device monitoring is opt-in while Guard remains open; custom personal folders are optional. Default notification-only; files outside eligible personal locations are never automatically moved. Confirmed permanent deletion requires explicit typed authorization and verified quarantine first. Review-only findings can be reversibly isolated but are never purged. EICAR test files are excluded from automatic remediation. Read User-guide.md for scope and limitations; native notification delivery depends on OS. Guard is not a kernel-level real-time antivirus.\n\nNative hosted Windows tests qualified this exact artifact; source, hidden GUI, ACL and harmless continuous monitor tests passed. No malware or personal device files were tested; no Defender settings were changed.\n'''
-    build_meta={'product':'ThreatIntercept Guard','version':EXPECTED_RELEASE,'version_code':10,'architecture':'x86_64','platform':'GitHub-hosted Windows 2025','python_runtime':sys.version.split()[0],'pyinstaller':PYI,'source_archive_sha256':EXPECTED_SOURCE_ZIP_SHA,'source_manifest_verified':True,'git_revision':os.environ.get('GITHUB_SHA','unknown'),'app_exe_sha256':sha(gui/'ThreatInterceptGuard.exe'),'cli_exe_sha256':sha(cli/'ThreatInterceptGuardCLI.exe'),'tests':'Source suite passed; native owner/DACL positive+negative and safe confirmation/purge/restore tests passed; hidden frozen GUI and actual benign continuous monitor passed. No native OS toast delivery claimed.','authenticode':'Not signed'}
+    readme='''ThreatIntercept Guard 0.3.8 — Windows x64 standalone\n\nExtract everything. Double-click ThreatInterceptGuard.exe; CLI is under CLI/. No Python install required. This is unsigned Windows distribution software; verify the official signed release manifest and checksum; do not disable Defender.\n\nContinuous whole-accessible-device monitoring is opt-in while Guard remains open; custom personal folders are optional. Default notification-only; files outside eligible personal locations are never automatically moved. Confirmed permanent deletion requires explicit typed authorization and verified quarantine first. Review-only findings can be reversibly isolated but are never purged. EICAR test files are excluded from automatic remediation. Read User-guide.md for scope and limitations; native notification delivery depends on OS. Guard is not a kernel-level real-time antivirus.\n\nNative hosted Windows tests qualified this exact artifact; source, hidden GUI, ACL and harmless continuous monitor tests passed. No malware or personal device files were tested; no Defender settings were changed.\n'''
+    build_meta={'product':'ThreatIntercept Guard','version':EXPECTED_RELEASE,'version_code':11,'architecture':'x86_64','platform':'GitHub-hosted Windows 2025','python_runtime':sys.version.split()[0],'pyinstaller':PYI,'source_archive_sha256':EXPECTED_SOURCE_ZIP_SHA,'source_manifest_verified':True,'git_revision':os.environ.get('GITHUB_SHA','unknown'),'app_exe_sha256':sha(gui/'ThreatInterceptGuard.exe'),'cli_exe_sha256':sha(cli/'ThreatInterceptGuardCLI.exe'),'tests':'Source suite passed; native owner/DACL positive+negative and safe confirmation/purge/restore tests passed; hidden frozen GUI and actual benign continuous monitor passed. No native OS toast delivery claimed.','authenticode':'Not signed'}
     meta={'README.txt':readme.encode(),'Build-manifest.json':(json.dumps(build_meta,indent=2)+'\n').encode(),**license_data}
     checks=''.join(f'{sha(p)}  {name}\n' for name,p in sorted(entries.items()))+''.join(f'{hashlib.sha256(data).hexdigest()}  {name}\n' for name,data in sorted(meta.items()));meta['SHA256SUMS.txt']=checks.encode()
     with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED,compresslevel=5) as z:

@@ -42,7 +42,7 @@ class GuardApp:
         self.engine=core.Engine();self.engine_text=tk.StringVar(value="Checking local malware engine…");self.defender_text=tk.StringVar(value="Checking Windows Defender status…" if os.name=="nt" else "Windows Defender is Windows-only");self.state=tk.StringVar(value="Ready")
         self.progress_path=tk.StringVar(value="No active scan");self.counts=core.summary_counter();self.last_summary=None;self.findings={};self.selected_roots=[];self.log_limit=4000
         self.queue=queue.Queue(maxsize=256);self.cancel=threading.Event();self.worker=None;self.page=None;self.scan_running=False;self.update_running=False;self.closed=False;self.row_map={}
-        self.nav={};self.release=None;self.update_status=tk.StringVar(value="Not checked yet");self.update_progress=tk.StringVar(value="");self.last_action=tk.StringVar(value="No recent update");self.engine_available=False;self.defender_available=False;self.update_kind=""
+        self.nav={};self.release=None;self.install_request=None;self.staged_installer=None;self.update_status=tk.StringVar(value="Not checked yet");self.update_progress=tk.StringVar(value="");self.last_action=tk.StringVar(value="No recent update");self.engine_available=False;self.defender_available=False;self.update_kind=""
         self.monitor_running=False;self.monitor_cancel=threading.Event();self.monitor_roots=[];self.monitor_scope=tk.StringVar(value="device");self.monitor_policy=tk.StringVar(value="notify");self.monitor_review=tk.BooleanVar(value=False);self.monitor_native=tk.BooleanVar(value=True);self.monitor_status=tk.StringVar(value="Live protection off");self.monitor_detail=tk.StringVar(value="Whole-device scope selected. Turn on monitoring to begin.");self.monitor_notice=tk.StringVar(value="");self.monitor_alerts=monitor.read_alerts();self.monitor_events=0;self.monitor_health=None;self.monitor_started=0.
         self.web_store=web.ListStore(Path.home()/".threatintercept-guard"/"web-domains.txt");self.web_proxy=None;self.web_busy=False;self.web_auto=tk.BooleanVar(value=False);self.web_next=0.;self.web_last_block=0;self.web_bell=0.;self.web_footer=tk.StringVar(value="Web DNS proxy off");self.web_status=tk.StringVar(value="Local DNS proxy off");self.web_ip=tk.StringVar();self.web_name=tk.StringVar()
         self.create_shell()
@@ -314,7 +314,7 @@ class GuardApp:
         if self.web_proxy:self.web_proxy.close();self.web_proxy=None
         self.web_status.set("Local DNS proxy off")
     def refresh_web_status(self):
-        if self.web_auto.get() and not self.web_busy and time.monotonic()>=self.web_next:self.refresh_web_feed()
+        if self.web_auto.get() and not self.web_busy and not self.update_running and not self.install_request and not self.staged_installer and time.monotonic()>=self.web_next:self.refresh_web_feed()
         if self.web_proxy:
             r=self.web_proxy.resolver
             self.web_footer.set(f"Web DNS: {r.blocked:,} blocked • "+("current list" if self.web_store.ready() else "LIST STALE"))
@@ -631,7 +631,9 @@ class GuardApp:
         self.label(app,__version__,23,TEXT,PANEL,True).pack(anchor="w")
         tk.Label(app,textvariable=self.update_status,bg=PANEL,fg=MUTED,font=(FONT[0],10),anchor="w",wraplength=730,justify="left").pack(fill="x",pady=(3,8))
         a=self.frame(app);a.pack(fill="x");ttk.Button(a,text="Check for updates",style="Accent.TButton",command=self.check_app_update).pack(side="left",padx=(0,8))
-        ttk.Button(a,text="Download verified update",command=self.download_update,state="normal" if self.release and self.release.get('available') and not self.update_running else "disabled").pack(side="left",padx=(0,8))
+        install_label="Install verified update" if self.staged_installer else "Download & install" if os.name=="nt" and self.release and self.release["artifact"]["name"].endswith("-Setup.exe") else "Download verified update"
+        ttk.Button(a,text=install_label,command=self.download_update,state="normal" if self.release and self.release.get('available') and not self.update_running and not self.install_request else "disabled").pack(side="left",padx=(0,8))
+        if os.name=="nt":self.label(app,"Signed installer updates run directly from Guard and reopen the new app. No folder selection needed.",9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w",pady=(5,0))
         if self.update_running:ttk.Button(a,text="Stop current task",command=self.cancel.set).pack(side="left")
         tk.Label(app,textvariable=self.update_progress,bg=PANEL,fg=GREEN,font=(FONT[0],9),anchor="w").pack(fill="x")
         if self.update_running and self.update_kind=="download":self.upbar=ttk.Progressbar(app,mode="determinate",maximum=100);self.upbar.pack(fill="x",pady=(6,0))
@@ -656,19 +658,56 @@ class GuardApp:
         self.label(c,"No cloud reputation lookup, automatic deletion or background kernel scanning. Guard works with your existing operating system protection.",10,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w")
         c=self.card("Update and detection sources","ClamAV and Defender use their native update tools. Additional hashes are compared locally; imported feed matches do not authorize quarantine.")
         ttk.Button(c,text="Open update center",command=lambda:self.show("Updates")).pack(anchor="w",pady=(12,0))
-        c=self.card("About ThreatIntercept Guard",f"Version {__version__}  •  Local-first endpoint security and device monitoring. Application updates verify a pinned publisher signature and the downloaded package's SHA-256 before saving it.")
+        c=self.card("About ThreatIntercept Guard",f"Version {__version__}  •  Local-first endpoint security and device monitoring. Application updates verify the publisher signature and package SHA-256. Windows installers run only after your approval.")
     def check_app_update(self):
-        if self.scan_running or self.update_running or self.monitor_running:return
-        self.release=None;self.update_status.set("Checking publisher's signed release channel…");self.update_progress.set("")
-        self.cancel=threading.Event();self.update_kind="check";self.background_action("App update check",lambda:updates.check(self.cancel));self.show("Updates")
+        if self.scan_running or self.update_running or self.install_request:return
+        self.release=None;self.staged_installer=None
+        self.update_status.set("Checking publisher's signed release channel…");self.update_progress.set("")
+        self.cancel=threading.Event();self.update_kind="check"
+        self.background_action("App update check",lambda:updates.check(self.cancel),allow_monitor=True);self.show("Updates")
     def download_update(self):
-        if not self.release or not self.release.get('available') or self.scan_running or self.update_running:return
-        a=self.release['artifact'];p=filedialog.askdirectory(parent=self.root,title="Choose a folder for the verified release package")
+        if self.staged_installer:
+            self.install_staged_update();return
+        if not self.release or not self.release.get('available') or self.scan_running or self.update_running or self.install_request:return
+        a=self.release['artifact']
+        if os.name=="nt" and a['name'].endswith("-Setup.exe"):
+            try:updates.windows_update_artifact(self.release)
+            except Exception as e:messagebox.showwarning("App update",str(e),parent=self.root);return
+            if self.web_proxy or self.web_busy:
+                messagebox.showwarning("App update","Stop the local DNS proxy (after changing clients that depend on it) and let any web refresh finish before installing an update.",parent=self.root);return
+            detail=f"Download and install Guard {self.release['version']} ({format_bytes(a['size'])}) from the official signed release channel? Guard verifies the download before running the installer, closes during installation and reopens when it is finished. Your settings and quarantine remain in your profile. Keep Microsoft Defender enabled."
+            if self.monitor_running:detail+="\n\nLive protection will stop for the update. Turn it back on after Guard restarts."
+            if not messagebox.askyesno("Download and install",detail,parent=self.root):return
+            self.install_request=self.release
+            if self.monitor_running:
+                self.update_progress.set("Stopping monitoring safely before download…");self.stop_monitor();self.show("Updates");return
+            self.start_windows_download();return
+        if self.monitor_running:
+            messagebox.showinfo("App update","Stop monitoring before downloading a portable package.",parent=self.root);return
+        p=filedialog.askdirectory(parent=self.root,title="Choose a folder for the verified release package")
         if not p:return
-        if not messagebox.askyesno("Download signed update",f"Download {a['name']} ({format_bytes(a['size'])}) from the official release channel? Guard verifies the signature and package digest. You install it yourself; no existing files will be overwritten."):return
+        if not messagebox.askyesno("Download signed update",f"Download {a['name']} ({format_bytes(a['size'])}) from the official release channel? Guard verifies the signature and package digest. You install this portable package yourself; no existing files will be overwritten.",parent=self.root):return
         self.cancel=threading.Event();self.update_kind="download";self.update_progress.set("Starting verified download…")
         self.background_action("App update download",lambda:updates.verified_download(a,p,self.cancel,release_config.ALLOWED_HOSTS,lambda n,total:self.queue.put(("download_progress",n,total))))
         self.show("Updates")
+    def start_windows_download(self):
+        if not self.install_request or self.scan_running or self.update_running or self.monitor_running:return
+        release=self.install_request
+        self.cancel=threading.Event();self.update_kind="download";self.update_progress.set("Starting verified installer download…")
+        self.background_action("Windows update download",lambda:updates.stage_windows_installer(release,self.cancel,lambda n,total:self.queue.put(("download_progress",n,total))))
+        self.show("Updates")
+    def install_staged_update(self):
+        if not self.staged_installer or self.scan_running or self.update_running or self.monitor_running or self.web_proxy or self.web_busy:return False
+        path,release=self.staged_installer
+        try:
+            self.update_progress.set("Verifying installer again and starting update…");self.root.update_idletasks()
+            updates.launch_windows_installer(path,release)
+        except Exception as e:
+            self.update_progress.set("Installer did not start. Your existing Guard remains open; retry the verified installer.")
+            messagebox.showwarning("App update",str(e),parent=self.root)
+            return False
+        # The exact verified installer is now running. Leave the user profile alone.
+        self.closed=True;self.root.destroy();return True
     def begin_defender_update(self):
         if self.scan_running or self.update_running or self.monitor_running:return
         if not messagebox.askyesno("Microsoft Defender update","Run the installed Microsoft Defender security intelligence updater? It uses your existing vendor/update policy. Guard will not disable or change Defender settings."):return
@@ -744,8 +783,8 @@ class GuardApp:
         self.start_button.configure(state="disabled" if self.scan_running or self.update_running or self.monitor_running else "normal"); self.stop_button.configure(state="normal" if self.scan_running else "disabled")
         if self.scan_running and not self._bar_running:self.bar.start(20);self._bar_running=True
         elif not self.scan_running and self._bar_running:self.bar.stop();self.bar.configure(value=0);self._bar_running=False
-    def background_action(self,action,func):
-        if self.scan_running or self.update_running or self.monitor_running:return
+    def background_action(self,action,func,allow_monitor=False):
+        if self.scan_running or self.update_running or (self.monitor_running and not allow_monitor):return
         self.update_running=True;self.state.set(action.upper())
         def job():
             try:self.queue.put(("action",action,True,func()))
@@ -800,6 +839,7 @@ class GuardApp:
                 elif kind=="stopped":
                     self.monitor_running=False;self.monitor_health=None;self.monitor_status.set("Live protection off");self.monitor_detail.set(f"Stopped · {data['scanned']:,} files scanned · {data['alerts']} alerts")
                     if self.page in ("Monitor","Overview"):self.show(self.page)
+                    if self.install_request:self.start_windows_download()
             elif typ=="engine_progress":self.update_progress.set(q[1])
             elif typ=="download_progress":
                 done,total=q[1:];self.update_progress.set(f"{format_bytes(done)} of {format_bytes(total)} · {done*100//total}%")
@@ -830,6 +870,14 @@ class GuardApp:
                     if ok:
                         self.release=data;self.update_status.set(f"Version {data['version']} available · Publisher signature verified" if data['available'] else f"Version {data['version']} · Up to date (signature verified)")
                     else:self.update_status.set(str(data));self.release=None
+                elif action=="Windows update download":
+                    release=self.install_request;self.install_request=None
+                    if ok and release:
+                        self.staged_installer=(data,release)
+                        if self.install_staged_update():return
+                    else:
+                        self.update_progress.set("Download incomplete — no verified installer started")
+                        messagebox.showwarning(action,str(data),parent=self.root)
                 elif action=="App update download":
                     if ok:
                         self.update_progress.set("Verified download complete")

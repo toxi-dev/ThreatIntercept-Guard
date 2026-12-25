@@ -141,6 +141,97 @@ def qualify_install(setup, payload, checks, version, work):
     print("PASS: installer verified complete exact frozen payload, current-user Add/remove Apps registration, Start menu shortcut, actual installed GUI and CLI launch, native uninstall and preserved profile sentinel.")
 
 
+def qualify_upgrade(setup, version, work):
+    """Actual old->new current-user upgrade, including signed staging and relaunch.
+    This is an isolated hosted runner, never the owner's Windows machine.
+    """
+    import base64, csv, io, re, shutil, sys, threading
+    from unittest.mock import patch
+    sys.path.insert(0,str(ROOT))
+    from guard import core, updates, release_config
+    old_version="0.3.7"
+    old_name=f"ThreatIntercept-Guard-{old_version}-Windows-x64-Setup.exe"
+    old={"name":old_name,"url":release_config.PUBLISHER_RELEASE_ROOT+f"v{old_version}/"+old_name,
+         "sha256":"e85e66eb4a96df70887dac87da5798554c11dc3babb69c629a2066e224dd31bf","size":25522097}
+    app=Path(os.environ["LOCALAPPDATA"])/"Programs"/"ThreatIntercept Guard"
+    old_setup=updates.verified_download(old,work,threading.Event(),release_config.ALLOWED_HOSTS)
+    run([old_setup,"/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-","/LOG="+str(work/"old-install.log")])
+    if registry_record()["DisplayVersion"]!=old_version:raise RuntimeError("Prior installed version missing")
+    state=Path.home()/".threatintercept-guard";state.mkdir(exist_ok=True)
+    retained=state/("update-qa-"+uuid.uuid4().hex);retained.mkdir();marker=retained/"retained.txt"
+    marker.write_bytes(b"Harmless upgrade-retention sentinel")
+    fixture=marker.read_bytes()
+    # Test the exact native ownership check in an isolated staging fixture;
+    # some elevated hosted runners default new object ownership to Administrators.
+    sysroot=Path(os.environ["SystemRoot"])/"System32"
+    sid=list(csv.reader(subprocess.check_output([str(sysroot/"whoami.exe"),"/user","/fo","csv","/nh"],text=True).splitlines()))[0][-1]
+    if not re.fullmatch(r"S-1-(?:\d+-)+\d+",sid):raise RuntimeError("Cannot identify fixture user SID")
+    def private(path,directory=False):
+        rights="(OI)(CI)F" if directory else "F";icacls=str(sysroot/"icacls.exe")
+        for args in ([icacls,str(path),"/setowner","*"+sid],
+                     [icacls,str(path),"/grant:r","*"+sid+":"+rights,"*S-1-5-18:"+rights,"*S-1-5-32-544:"+rights],
+                     [icacls,str(path),"/inheritance:r"]):
+            subprocess.run(args,capture_output=True,check=True,timeout=20)
+        if not core.windows_owned_by_current_user(path):raise RuntimeError("Fixture ACL refused")
+    original_private=updates.private_update_dir
+    def fixture_private(path,create=True):
+        if create:
+            core.ensure_private_dir(path);private(path,True)
+        return original_private(path,create)
+    # A disposable manifest signer is used solely to exercise the exact decoder
+    # with the actual produced installer. No publisher private key goes to CI.
+    exe=shutil.which("openssl") or str(Path(os.environ["ProgramFiles"])/"Git/usr/bin/openssl.exe")
+    key=work/"upgrade-test-key.pem"
+    subprocess.run([exe,"genpkey","-algorithm","RSA","-pkeyopt","rsa_keygen_bits:3072","-out",str(key)],check=True,capture_output=True)
+    n=int(subprocess.check_output([exe,"rsa","-in",str(key),"-noout","-modulus"],stderr=subprocess.DEVNULL).decode().split("=")[1],16)
+    payload=json.dumps({"schema":1,"product":"ThreatIntercept Guard","platform":"windows-x64",
+                        "version":version,"version_code":release_config.VERSION_CODE,
+                        "asset_url":release_config.PUBLISHER_RELEASE_ROOT+f"v{version}/"+setup.name,
+                        "sha256":sha(setup),"size":setup.stat().st_size},separators=(",",":")).encode()
+    sig=subprocess.run([exe,"dgst","-sha256","-sign",str(key)],input=payload,capture_output=True,check=True).stdout
+    raw=json.dumps({"payload_b64":base64.b64encode(payload).decode(),"signature_b64":base64.b64encode(sig).decode()}).encode()
+    release=updates.decode_envelope(raw,n,65537,release_config.ALLOWED_HOSTS,current=old_version,current_code=10,expected_platform="windows-x64")
+    try:
+        # Simulate the installed old version and normal privilege check *only on the
+        # ephemeral elevated test runner*. Real staging ACL checks are not mocked.
+        with patch.object(updates,"__version__",old_version),patch.object(release_config,"VERSION_CODE",10),patch.object(core,"STATE",work/"guard-update-fixture"),patch.object(core,"elevated",return_value=False),patch.object(updates,"private_update_dir",side_effect=fixture_private):
+            staged=updates.stage_windows_installer(release,threading.Event(),opener=lambda *a:setup.open("rb"))
+            private(staged)
+            assert sha(staged)==sha(setup)
+            proc=updates.launch_windows_installer(staged,release)
+            if proc.wait(timeout=180)!=0:raise RuntimeError("In-app installer failed")
+        if registry_record()["DisplayVersion"]!=version or marker.read_bytes()!=fixture:
+            raise RuntimeError("Update did not upgrade version or preserve profile")
+        # Confirm installer restarted the exact installed Guard executable.
+        ps=str(sysroot/"WindowsPowerShell/v1.0/powershell.exe")
+        query="$p=Get-CimInstance Win32_Process -Filter 'Name=''ThreatInterceptGuard.exe'''; @($p|Select-Object ProcessId,ExecutablePath)|ConvertTo-Json -Compress"
+        found=None
+        for _ in range(25):
+            raw=subprocess.check_output([ps,"-NoProfile","-NonInteractive","-Command",query],text=True).strip()
+            rows=json.loads(raw) if raw else []
+            if isinstance(rows,dict):rows=[rows]
+            found=next((x for x in rows if x.get("ExecutablePath") and Path(x["ExecutablePath"]).resolve()==(app/"ThreatInterceptGuard.exe").resolve()),None)
+            if found:break
+            time.sleep(.5)
+        if not found:raise RuntimeError("Updated Guard did not restart from its installed location")
+        output=run([app/"CLI/ThreatInterceptGuardCLI.exe","--version"],capture_output=True,text=True).stdout.strip()
+        if output!=version:raise RuntimeError("Reopened installation has wrong version")
+        # Close only the actual ephemeral installed process, using a normal window-close request.
+        pid=int(found["ProcessId"])
+        subprocess.run([ps,"-NoProfile","-NonInteractive","-Command",f"$p=Get-Process -Id {pid} -ErrorAction SilentlyContinue; if($p){{[void]$p.CloseMainWindow()}}"],check=True)
+        for _ in range(20):
+            if subprocess.run([ps,"-NoProfile","-NonInteractive","-Command",f"if(Get-Process -Id {pid} -ErrorAction SilentlyContinue){{exit 1}}"],capture_output=True).returncode==0:break
+            time.sleep(.5)
+        else:
+            subprocess.run([str(sysroot/"taskkill.exe"),"/PID",str(pid),"/F"],check=True,capture_output=True)
+        uninstall=Path(registry_record()["UninstallString"].strip('"'))
+        if not uninstall.is_file() or uninstall.parent.resolve()!=app.resolve():raise RuntimeError("Unexpected update uninstaller path")
+        run([uninstall,"/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART"])
+        if marker.read_bytes()!=fixture:raise RuntimeError("Upgrade changed profile data")
+        print("PASS: actual signed-manifest staging and Windows installer handoff, 0.3.7 -> "+version+", old installation upgraded, exact installed executable restarted, profile retained. Ephemeral CI fixture only.")
+    finally:
+        if marker.is_file() and marker.read_bytes()==fixture:marker.unlink();retained.rmdir()
+
 def main():
     if os.name != "nt":
         raise RuntimeError("Native installer qualification requires Windows")
@@ -165,6 +256,7 @@ def main():
         if not setup.is_file():
             raise RuntimeError("Expected Windows .exe installer missing")
         qualify_install(setup, payload, checks, version, work)
+        qualify_upgrade(setup, version, work)
     digest = sha(setup)
     setup.with_name(setup.name + ".sha256").write_text(digest + "  " + setup.name + "\n", encoding="ascii")
     print("Qualified installer:", setup.name, "bytes:", setup.stat().st_size, "SHA256:", digest)
