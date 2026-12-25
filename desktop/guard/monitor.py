@@ -90,7 +90,7 @@ def remediate(item,policy):
 class FolderMonitor:
     def __init__(self,policy,emit,cancel=None,engine_factory=core.choose_engine,notifier=notify_native,alert_writer=record_alert):
         self.policy=validate_policy(policy);self.emit=emit;self.cancel=cancel or threading.Event();self.engine_factory=engine_factory;self.notifier=notifier;self.alert_writer=alert_writer
-        self.observed={};self.done={};self.pending=collections.OrderedDict();self.scanned=0;self.alerts=0;self.last_notify=0.0;self.last_engine='Not checked';self.issue='';self.error_count=0;self.skipped=0
+        self.observed={};self.done={};self.pending=collections.OrderedDict();self.scanned=0;self.alerts=0;self.last_notify=0.0;self.last_engine='Not checked';self.issue='';self.error_count=0;self.skipped=0;self.scan_issues=0;self.feed_revision=None
     def event(self,kind,data):self.emit(kind,data)
     def enumerate(self):
         """Bound the traversal including directories, and refuse links/other volumes."""
@@ -123,6 +123,13 @@ class FolderMonitor:
         return seen,errors,skips,capped
     def cycle(self,engine):
         seen,self.error_count,self.skipped,capped=self.enumerate()
+        # Invalidate cached inspections when local indicators change. An unchanged
+        # file can become a review candidate after newly imported intelligence.
+        with intel.snapshot() as db:
+            revision=tuple(db.execute("SELECT name,source_sha256 FROM sources ORDER BY name")) if db is not None else ()
+        if self.feed_revision is not None and revision!=self.feed_revision:
+            self.done.clear();self.pending.clear();self.scan_issues=0
+        self.feed_revision=revision
         # Two complete observation passes with unchanged metadata before a scan.
         for p,stamp in seen.items():
             if self.done.get(p)==stamp:continue
@@ -145,8 +152,8 @@ class FolderMonitor:
                 except OSError:continue
                 item=core.inspect_file(p,engine,self.cancel,False,db)
                 self.scanned+=1
-                if item.status in ('incomplete','errors') and not item.file_id:
-                    self.error_count+=1
+                if item.status in ('incomplete','errors','skipped'):
+                    self.scan_issues+=1
                     # No busy-loop retry until the file changes or monitoring is restarted.
                 self.done[p]=stamp
                 if item.status in ('detected','review'):
@@ -163,8 +170,15 @@ class FolderMonitor:
                         def send(severity=item.status):
                             ok=self.notifier(severity);self.event('notification',{'requested':ok,'detail':'Native notification requested; OS settings may suppress it.' if ok else 'Native notification unavailable; in-app alert retained.'})
                         threading.Thread(target=send,daemon=True).start()
-        self.issue='Folder entry cap reached; select smaller folders for complete monitoring.' if capped else ''
-        self.event('status',{'tracked':len(seen),'pending':len(self.pending),'scanned':self.scanned,'alerts':self.alerts,'errors':self.error_count,'skipped':self.skipped,'engine':engine.name,'version':engine.version,'warning':self.issue})
+        warnings=[]
+        if capped:warnings.append('Folder entry cap reached; select smaller folders for complete monitoring.')
+        if not engine.version:warnings.append('Broad malware engine unavailable; hash and bounded static inspection only.')
+        if self.error_count or self.scan_issues or self.skipped:warnings.append('Some items are excluded or could not be fully inspected.')
+        self.issue=' '.join(warnings)
+        # Includes unstable files waiting for their second observation, not just
+        # queued work. Never count them as covered before the scan completes.
+        awaiting=sum(self.done.get(p)!=stamp for p,stamp in seen.items())
+        self.event('status',{'tracked':len(seen),'pending':awaiting,'scanned':self.scanned,'alerts':self.alerts,'errors':self.error_count+self.scan_issues,'skipped':self.skipped,'engine':engine.name,'version':engine.version,'warning':self.issue,'time':time.monotonic()})
     def run(self):
         try:
             engine=self.engine_factory()

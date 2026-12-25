@@ -20,6 +20,18 @@ class MonitorTests(unittest.TestCase):
     def mon(self,confirmed='notify',review=False,native=False):
         return monitor.FolderMonitor(monitor.Policy((self.dir,),confirmed,review,native),lambda k,d:self.events.append((k,d)),engine_factory=TestEngine,notifier=lambda severity:self.notifications.append(severity) or True)
     def scan_two(self,m):m.cycle(TestEngine());m.cycle(TestEngine())
+    def test_feed_update_rechecks_unchanged_file(self):
+        p=self.make(data=b'clean QA fixture');m=self.mon();self.scan_two(m);self.assertEqual(m.scanned,1)
+        self.assertEqual(self.events[-1][1]['pending'],0)
+        intel.replace_source('QA','synthetic',(hashlib.sha256(p.read_bytes()).hexdigest()+'\n').encode())
+        m.cycle(TestEngine());self.assertEqual(m.scanned,2);self.assertEqual(m.alerts,1);self.assertTrue(p.exists())
+        self.assertEqual(monitor.read_alerts()[-1]['status'],'review')
+    def test_initial_pending_and_engine_warning(self):
+        self.make(data=b'clean QA fixture');m=self.mon();m.cycle(core.Engine())
+        self.assertEqual(self.events[-1][1]['pending'],1)
+        self.assertIn('engine unavailable',self.events[-1][1]['warning'])
+        m.cycle(core.Engine());self.assertEqual(self.events[-1][1]['pending'],0)
+        self.assertIn('engine unavailable',self.events[-1][1]['warning'])
     def test_existing_new_and_changed_stable(self):
         m=self.mon();p=self.make(data=b'clean');m.cycle(TestEngine());self.assertEqual(m.scanned,0)
         m.cycle(TestEngine());self.assertEqual(m.scanned,1);m.cycle(TestEngine());self.assertEqual(m.scanned,1)

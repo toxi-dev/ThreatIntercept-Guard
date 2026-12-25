@@ -1,6 +1,6 @@
 """Native Tk smoke checks and screenshot capture; only an isolated temporary home."""
 from pathlib import Path
-import os, sys, tkinter as tk, tempfile, subprocess
+import os, sys, time, tkinter as tk, tempfile, subprocess
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
@@ -23,6 +23,10 @@ def exercise():
             assert app.overview_shield.winfo_ismapped()
             # No real-world scanning or protection changes: verify layout using harmless UI state only.
             app.monitor_running=True;app.monitor_status.set("Folder protection active · QA")
+            app.refresh_overview();assert app.overview_head.cget("text")=="Monitoring · inspection pending"
+            app.monitor_health={'warning':'Engine unavailable','pending':1,'time':time.monotonic()}
+            app.refresh_overview();assert app.overview_head.cget("text")=="Monitoring · limited coverage"
+            app.monitor_health={'warning':'','pending':0,'time':time.monotonic()}
             app.refresh_overview();assert app.overview_head.cget("text")=="Folder protection active"
             app.monitor_running=False;app.monitor_status.set("Folder monitoring off");app.refresh_overview()
             assert app.overview_head.cget("text")=="Live protection is off"

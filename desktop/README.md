@@ -1,4 +1,4 @@
-# ThreatIntercept Guard 0.3.3
+# ThreatIntercept Guard 0.3.4
 
 0.3.1 redesign: native security centre with live protection status, quick/full/custom scan shortcuts, separated last-scan metrics and grouped security modules. No engine, monitoring, quarantine or permission defaults changed.
 
@@ -98,3 +98,7 @@ The bundled Public Suffix List is MPL-2.0 data from https://publicsuffix.org/lis
 
 ## 0.3.3 scheduled web feed updates
 Optional while-open auto-refresh, every 24h after success and retry after an hour on failure, with last-known-good retention. It does not change any network configuration or upload browsing data.
+
+## 0.3.4 protection coverage
+
+The overview distinguishes pending files, limited engine/inspection coverage, and an old coverage reading from a completed observation cycle. Newly imported local intelligence re-evaluates unchanged observed files without changing the selected remediation policy. The Threats & quarantine card opens monitoring alerts.

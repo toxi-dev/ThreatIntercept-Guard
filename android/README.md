@@ -59,3 +59,7 @@ The application reads its actual installed version code, requests fresh signed r
 
 ## 0.1.10 link sharing and feed refresh
 Share a single text URL to Check link with Guard: local analysis only, nothing opened or sent. Use Network → Web Protection to opt into Android JobScheduler daily refresh, only on unmetered connections and when battery is not low. Android schedules execution opportunistically; the non-persisted job stops at reboot or force-stop and restores its opted-in schedule when Guard next opens; enabling with an empty/stale list offers an immediate manual refresh. Manual refresh and local checks continue to work. Prior validated list retained on errors. No device-wide traffic interception.
+
+## 0.1.11 foreground protection coverage
+
+The protection dashboard distinguishes initial/pending inspection, exclusions, stale progress and active accessible-storage monitoring. Package install/update events are deduplicated and bounded rather than starting an unbounded inspection queue. Permission revocation is checked even when an on-demand scan temporarily pauses monitoring; no additional permissions are requested. Existing quarantine, consent and local-only inspection behavior is retained.

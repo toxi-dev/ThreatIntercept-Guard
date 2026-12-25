@@ -28,11 +28,10 @@ public final class MainActivity extends Activity {
   QuarantineStore.Entry pendingRestore; TextView liveProtectionLabel,protectionState,protectionDetail,homeLast,homeAccess; Button homeProtect; ShieldMark stateShield; Button protectionToggle; Switch quarantineSwitch,purgeSwitch; TextView protectionAccess; TextView monitoredFiles,monitorAlerts,monitoredFolders; boolean previousRunning=false; Handler liveHandler=new Handler(Looper.getMainLooper()); final Runnable liveRefresh=new Runnable(){public void run(){refreshDashboard();liveHandler.postDelayed(this,1500);}};
   void refreshDashboard(){
     boolean running=ProtectionService.running;
-    boolean incomplete=running&&(ProtectionService.liveStatus.contains("incomplete")||ProtectionService.liveStatus.contains("Partial coverage")||ProtectionService.liveStatus.contains("could not")) ;
-    String title=running?(ProtectionService.manualBusy?"Protection paused":incomplete?"Limited protection coverage":"Device monitoring active"):"Live protection is off";
-    String detail=running?(ProtectionService.manualBusy?"Manual scan in progress. Monitoring resumes when it ends.":ProtectionService.liveStatus+" • "+ProtectionService.skips+" skipped/unavailable"):ProtectionService.lastStopReason.isEmpty()?"Enable monitoring for readable storage and visible apps.":ProtectionService.lastStopReason;
-    int tone=running&&!ProtectionService.manualBusy&&!incomplete?0xff75dcb1:0xffffc27a;
-    if(stateShield!=null)stateShield.state(tone,running&&!ProtectionService.manualBusy&&!incomplete);
+    String title=ProtectionHealth.state(running,ProtectionService.manualBusy,ProtectionService.coverageFailed,ProtectionService.lastCompletedDrain,SystemClock.elapsedRealtime(),ProtectionService.completedPasses,ProtectionService.pendingInspection,ProtectionService.skips);
+    String detail=running?(ProtectionService.manualBusy?"Manual scan in progress. Monitoring resumes when it ends.":ProtectionService.liveStatus+" • "+ProtectionService.skips+" skipped/unavailable • "+ProtectionService.pendingInspection+" queued items / active sweep"+(title.equals("Waiting for inspection progress")?" • Last completed check over two minutes ago.":"")):ProtectionService.lastStopReason.isEmpty()?"Enable monitoring for readable storage and visible apps.":ProtectionService.lastStopReason;
+    int tone=ProtectionHealth.ready(title)?0xff75dcb1:0xffffc27a;
+    if(stateShield!=null)stateShield.state(tone,ProtectionHealth.ready(title));
     if(monitoredFiles!=null){monitoredFiles.setText(running?String.valueOf(ProtectionService.checked):"—");monitorAlerts.setText(running?String.valueOf(ProtectionService.alerts):"—");monitoredFolders.setText(running?String.valueOf(ProtectionService.volumeCount):"—");}
     if(homeStatus!=null){homeStatus.setText(title);homeStatus.setTextColor(tone);}
     if(liveProtectionLabel!=null)liveProtectionLabel.setText(detail);

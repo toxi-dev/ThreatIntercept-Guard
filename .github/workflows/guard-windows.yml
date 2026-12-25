@@ -33,7 +33,7 @@ jobs:
       - name: Install hash-pinned build-only dependencies in isolated venv
         run: |
           $ErrorActionPreference = 'Stop'
-          $venv = Join-Path $env:RUNNER_TEMP 'guard-033-build-venv'
+          $venv = Join-Path $env:RUNNER_TEMP 'guard-034-build-venv'
           python -m venv $venv
           if ($LASTEXITCODE -ne 0) { throw 'Virtual environment creation failed' }
           $py = Join-Path $venv 'Scripts/python.exe'
@@ -44,16 +44,16 @@ jobs:
       - name: Run source tests, native ACL tests, freeze, and qualify actual package
         run: |
           $ErrorActionPreference = 'Stop'
-          $py = Join-Path $env:RUNNER_TEMP 'guard-033-build-venv/Scripts/python.exe'
+          $py = Join-Path $env:RUNNER_TEMP 'guard-034-build-venv/Scripts/python.exe'
           & $py packaging/windows/ci_build.py
           if ($LASTEXITCODE -ne 0) { throw 'Guard Windows build/qualification failed' }
       - name: Upload qualified package and checksum (no GitHub Release)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ThreatIntercept-Guard-0.3.3-Windows-x64-qualified
+          name: ThreatIntercept-Guard-0.3.4-Windows-x64-qualified
           path: |
-            desktop/release-output/ThreatIntercept-Guard-0.3.3-Windows-x64-standalone.zip
-            desktop/release-output/ThreatIntercept-Guard-0.3.3-Windows-x64-standalone.zip.sha256
+            desktop/release-output/ThreatIntercept-Guard-0.3.4-Windows-x64-standalone.zip
+            desktop/release-output/ThreatIntercept-Guard-0.3.4-Windows-x64-standalone.zip.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
