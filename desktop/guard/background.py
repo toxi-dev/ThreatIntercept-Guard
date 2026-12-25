@@ -209,6 +209,14 @@ def _verified_record(data):
         fields=["tracked","scanned","pending","alerts","errors","skipped"]
         if health.get("scope")=="device":fields+=["volumes","sweeps","visited"]
         if any(type(health.get(k)) is not int or health[k]<0 for k in fields) or not isinstance(health.get("warning"),str) or type(health.get("time")) not in (int,float) or not math.isfinite(health["time"]):raise ValueError("Invalid background coverage status")
+    if type(data.get("process_observation_authorized",False)) is not bool:raise ValueError("Invalid process observation consent")
+    ph=data.get("process_health")
+    if ph is not None:
+        keys=("observed","unavailable","samples","queued","inspected","skipped","errors","alerts")
+        if not data.get("process_observation_authorized") or not isinstance(ph,dict) or any(type(ph.get(k)) is not int or ph[k]<0 for k in keys):
+            raise ValueError("Invalid background process observation state")
+        if type(ph.get("partial")) is not bool or not isinstance(ph.get("warning"),str) or len(ph["warning"])>1000 or type(ph.get("sample_time")) not in (int,float) or not math.isfinite(ph["sample_time"]):
+            raise ValueError("Invalid background process observation state")
     return data
 
 def _stop_requested(base,session):
@@ -264,21 +272,22 @@ def _launch(session):
     cwd=Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parents[1]
     return subprocess.Popen(_command(session),cwd=cwd,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,creationflags=flags,**kw)
 
-def _reserve(base,policy,allow_purge):
+def _reserve(base,policy,allow_purge,observe_processes=False):
     policy=monitor.validate_policy(policy)
+    if type(observe_processes) is not bool or (observe_processes and policy.scope!="device"):raise ValueError("Process observation needs separate authorization with whole-device scope")
     if policy.confirmed=="purge" and allow_purge is not True:raise ValueError("Explicit permanent deletion approval required")
     if _snapshot(base)["active"]:raise Busy("Background protection is already active. Reopen Guard to review or stop it.")
     session=secrets.token_hex(16);now=time.time()
-    row={"schema":SCHEMA,"session":session,"phase":"starting","started":now,"heartbeat":now,"version":__version__,"policy":policy_data(policy),"purge_authorized":allow_purge is True,"pid":None,"health":None,"engine":"","engine_version":"","alerts":0,"notice":""}
+    row={"schema":SCHEMA,"session":session,"phase":"starting","started":now,"heartbeat":now,"version":__version__,"policy":policy_data(policy),"purge_authorized":allow_purge is True,"process_observation_authorized":observe_processes,"process_health":None,"pid":None,"health":None,"engine":"","engine_version":"","alerts":0,"notice":""}
     _write(base/"stop.json",{"schema":SCHEMA,"session":""})
     _write(base/"status.json",row)
     return session,row
 
-def start(policy,allow_purge=False,launcher=_launch):
+def start(policy,allow_purge=False,launcher=_launch,*,observe_processes=False):
     base=directory(True)
     with lock(base/"gate.lock") as allowed:
         if not allowed:raise Busy("Another Guard operation is in progress.")
-        session,row=_reserve(base,policy,allow_purge)
+        session,row=_reserve(base,policy,allow_purge,observe_processes)
         try:launcher(session)
         except Exception:
             _write(base/"status.json",{**row,"phase":"failed","notice":"Unable to start background worker."});raise
@@ -329,6 +338,28 @@ def _native_lifetime():
     finally:
         for h in handles:kernel.CloseHandle(h)
 
+def _report_process_alert(worker,process,assessment,severity):
+    """Report exact process-file evidence without ever invoking remediation."""
+    if severity not in ("detected","review") or not re.fullmatch(r"[a-f0-9]{64}",assessment.digest):
+        raise ValueError("Invalid background process evidence")
+    if worker.cancel.is_set():return
+    worker.alerts+=1
+    action="Running executable observation; notification only. Close the process normally, then perform a fresh file scan for any eligible review."
+    alert={"time":core.now(),"status":severity,"path":core.safe_display(process.image or "")[:1200],
+           "engine":core.safe_display(assessment.engine)[:240],"signature":core.safe_display(assessment.signature)[:240],
+           "evidence":[f"Process image SHA-256: {assessment.digest}",assessment.status]+[core.safe_display(x)[:220] for x in assessment.evidence[:6]],
+           "action":action,"quarantine_id":None}
+    try:worker.alert_writer(alert)
+    except (OSError,ValueError):alert["action"]+="; local alert history could not be saved"
+    worker.event("alert",alert)
+    if worker.policy.native_notifications and time.monotonic()-worker.last_notify>=15:
+        worker.last_notify=time.monotonic()
+        def send():
+            ok=worker.notifier(severity)
+            worker.event("notification",{"requested":ok,"detail":"Native notification requested; OS settings may suppress it." if ok else "Native notification unavailable; in-app alert retained."})
+        threading.Thread(target=send,daemon=True,name="guard-process-alert").start()
+
+
 def _run_session(base,session,cancel,external_emit=None):
     """Acquire launch gate briefly and retain only the worker lifetime lock."""
     with contextlib.ExitStack() as lifetime:
@@ -342,6 +373,8 @@ def _run_session(base,session,cancel,external_emit=None):
                         raise ValueError("No matching fresh background request")
                     try:
                         policy=parse_policy(row["policy"])
+                        observe_processes=row.get("process_observation_authorized",False)
+                        if observe_processes and policy.scope!="device":raise ValueError("Process observation consent requires device scope")
                         if policy.confirmed=="purge" and row.get("purge_authorized") is not True:raise ValueError("Deletion was not explicitly authorized")
                         lifetime.enter_context(_native_lifetime())
                         row["pid"]=os.getpid();row["heartbeat"]=time.time()
@@ -361,6 +394,7 @@ def _run_session(base,session,cancel,external_emit=None):
                     if not cancel.is_set():row["phase"]="running"
                     row["engine"]=str(data.get("engine",""))[:300];row["engine_version"]=str(data.get("version",""))[:300]
                 elif kind=="status":row["health"]=data
+                elif kind=="process_status":row["process_health"]=data
                 elif kind=="alert":
                     row["alerts"]+=1;row["last_alert"]=data;row["notice"]="New protection alert. Reopen Guard to review. "+str(data.get("action",""))[:300]
                 elif kind=="notification":row["notice"]=str(data.get("detail",""))[:500]
@@ -393,7 +427,20 @@ def _run_session(base,session,cancel,external_emit=None):
         heartbeat=threading.Thread(target=control,daemon=True);heartbeat.start()
         try:
             if _stop_requested(base,session):cancel.set()
-            worker=(monitor.DeviceMonitor if policy.scope=="device" else monitor.FolderMonitor)(policy,emit,cancel)
+            if observe_processes and not cancel.is_set():
+                from .background_process import Observer
+                def report(process,assessment,severity):_report_process_alert(worker,process,assessment,severity)
+                observer=Observer(report,lambda summary:emit("process_status",summary),cancel)
+                # Reuse the primary device monitor's actual engine and existing
+                # lifetime lock, with no second scanning thread. Process work
+                # executes only after an ordinary bounded file sweep slice.
+                class ObservedDeviceMonitor(monitor.DeviceMonitor):
+                    def cycle(self,engine):
+                        super().cycle(engine)
+                        observer.tick(engine)
+                worker=ObservedDeviceMonitor(policy,emit,cancel)
+            else:
+                worker=(monitor.DeviceMonitor if policy.scope=="device" else monitor.FolderMonitor)(policy,emit,cancel)
             if not cancel.is_set():worker.run()
         except KeyboardInterrupt:
             interrupted=True;cancel.set()
@@ -412,12 +459,12 @@ def _run_session(base,session,cancel,external_emit=None):
             _write(base/"status.json",state)
         return 130 if interrupted else 2 if failed else 0
 
-def run_foreground(policy,emit,cancel,allow_purge=False):
+def run_foreground(policy,emit,cancel,allow_purge=False,*,observe_processes=False):
     """Existing CLI foreground monitor also participates in single-instance coordination."""
     base=directory(True)
     with lock(base/"gate.lock") as acquired:
         if not acquired:raise Busy("Another Guard operation is in progress.")
-        session,_=_reserve(base,policy,allow_purge)
+        session,_=_reserve(base,policy,allow_purge,observe_processes)
     return _run_session(base,session,cancel,emit)
 
 def worker_main(session):

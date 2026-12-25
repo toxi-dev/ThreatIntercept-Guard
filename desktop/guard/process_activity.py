@@ -1,7 +1,8 @@
 """Read-only process observations. Never inspect command lines or process memory.
 
-Snapshots and observations live in RAM. File inspection is a separate, local,
-explicit action. It hashes the current named executable, not process memory.
+Snapshots and observations live in RAM. File inspection is a local action
+selected explicitly or authorized for a bounded protection session. It hashes
+the current named executable, not process memory.
 """
 from __future__ import annotations
 from dataclasses import dataclass
@@ -79,12 +80,12 @@ def _linux_one(pid:int,proc:Path=Path('/proc')):
         except OSError:raise ValueError('Executable became unavailable') from None
     return Process(row.pid,row.parent,row.name,row.start,image,row.cpu_seconds,row.rss,ident)
 
-def _linux_snapshot(limit:int,proc:Path=Path('/proc')):
+def _linux_snapshot(limit:int,proc:Path=Path('/proc'),deadline:float|None=None):
     rows=[];fails=0;attempts=0;truncated=False
     with os.scandir(proc) as entries:
         for entry in entries:
             if not entry.name.isascii() or not entry.name.isdecimal():continue
-            if attempts>=limit:truncated=True;break
+            if attempts>=limit or (deadline is not None and time.monotonic()>=deadline):truncated=True;break
             attempts+=1
             try:rows.append(_linux_one(int(entry.name),proc))
             except (OSError,ValueError,IndexError,OverflowError):fails+=1
@@ -94,7 +95,7 @@ def _linux_snapshot(limit:int,proc:Path=Path('/proc')):
 # credentials, memory content, handles, loaded modules or network traffic.
 _WINDOWS_PROJECTION=('ProcessId,ParentProcessId,Name,ExecutablePath,CreationDate,'
                      'KernelModeTime,UserModeTime,WorkingSetSize')
-def _windows_query(limit:int,pid:int|None=None):
+def _windows_query(limit:int,pid:int|None=None,timeout:float=12):
     query=f"Get-CimInstance -ClassName Win32_Process -Property {_WINDOWS_PROJECTION}"
     if pid is not None:
         if type(pid) is not int or not 1<=pid<=0xffffffff:raise ValueError('Invalid PID')
@@ -109,7 +110,7 @@ def _windows_query(limit:int,pid:int|None=None):
             "rss=$_.WorkingSetSize} }); ConvertTo-Json -InputObject $rows -Compress -Depth 3")
     exe=Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32/WindowsPowerShell/v1.0/powershell.exe'
     output=subprocess.run([str(exe),'-NoProfile','-NonInteractive','-Command',script],
-                          capture_output=True,timeout=12,creationflags=core.process_flags(),check=True).stdout
+                          capture_output=True,timeout=timeout,creationflags=core.process_flags(),check=True).stdout
     if len(output)>16*1024*1024:raise ValueError('Process metadata exceeded output bound')
     return parse_windows_rows(json.loads(output.decode('utf-8-sig')),limit)
 
@@ -134,16 +135,18 @@ def parse_windows_rows(data,limit:int):
         rows.append(Process(pid,number(d.get('parent'),0xffffffff),name,start,image,cpu,rss))
     return Snapshot(time.monotonic(),tuple(sorted(rows,key=lambda x:x.pid)),len(data)>limit,fails)
 
-def snapshot(limit:int=MAX_PROCESSES):
+def snapshot(limit:int=MAX_PROCESSES,*,budget_seconds:float|None=None):
     if type(limit) is not int or not 1<=limit<=MAX_PROCESSES:raise ValueError('Invalid process snapshot limit')
-    if os.name=='nt':return _windows_query(limit)
+    if budget_seconds is not None and not 0<budget_seconds<=12:raise ValueError('Invalid observation budget')
+    if os.name=='nt':return _windows_query(limit,timeout=budget_seconds or 12)
     if not Path('/proc').is_dir():raise ValueError('Linux procfs is unavailable')
-    return _linux_snapshot(limit)
+    return _linux_snapshot(limit,deadline=time.monotonic()+budget_seconds if budget_seconds else None)
 
-def read_process(pid:int):
+def read_process(pid:int,*,timeout:float=12):
     if type(pid) is not int or not 1<=pid<=0xffffffff:raise ValueError('Invalid process PID')
+    if not 0<timeout<=12:raise ValueError('Invalid process query timeout')
     if os.name=='nt':
-        rows=_windows_query(1,pid).rows
+        rows=_windows_query(1,pid,timeout).rows
         if len(rows)!=1 or rows[0].pid!=pid:raise ValueError('Process unavailable')
         return rows[0]
     return _linux_one(pid)
@@ -231,23 +234,27 @@ def _validate_local_image(path:str):
     return p
 
 def inspect_image(selected:Process,engine:core.Engine,cancel:threading.Event,*,reader=read_process,
-                  intel_lookup=intel.snapshot,local_match=intel.matches):
+                  intel_lookup=intel.snapshot,local_match=intel.matches,max_bytes:int|None=None,read_seconds:float|None=None):
     """Hash exactly one selected executable with identity, size and race checks.
 
     File signatures are independent engine results. Local reported hashes and
     user reviews never authorize quarantine, and no running process is moved.
     """
+    if max_bytes is None:max_bytes=MAX_EXECUTABLE
+    if read_seconds is None:read_seconds=READ_SECONDS
+    if not 1<=max_bytes<=MAX_EXECUTABLE or not 0<read_seconds<=READ_SECONDS:raise ValueError('Invalid executable inspection budget')
     if not selected.key or not selected.image:return Assessment('Unavailable',evidence=('Missing process start identity or executable path.',))
     try:
         p=_validate_local_image(selected.image)
         if not same_image(selected,reader(selected.pid)):raise ValueError('Process or executable changed before checking')
+        if getattr(p.lstat(),'st_file_attributes',0)&(0x1000|0x40000|0x400000):raise ValueError('Offline/cloud placeholder excluded')
         with core.regular_open(p)[0] as f:
             start=os.fstat(f.fileno())
-            if not stat.S_ISREG(start.st_mode) or start.st_size>MAX_EXECUTABLE:
-                raise ValueError('Executable exceeds 100 MiB limit or is not an ordinary file')
+            if not stat.S_ISREG(start.st_mode) or start.st_size>max_bytes:
+                raise ValueError('Executable exceeds inspection byte limit or is not an ordinary file')
             if selected.image_identity is not None and (start.st_dev,start.st_ino)!=selected.image_identity:
                 raise ValueError('Named image does not match Linux process executable identity')
-            h=hashlib.sha256();sample=bytearray();total=0;end=time.monotonic()+READ_SECONDS
+            h=hashlib.sha256();sample=bytearray();total=0;end=time.monotonic()+read_seconds
             # Read at most the initial size plus one byte; reject growth instead
             # of following an indefinitely written file.
             while True:
@@ -272,28 +279,31 @@ def inspect_image(selected:Process,engine:core.Engine,cancel:threading.Event,*,r
             if core.identity(os.fstat(f.fileno()))!=token or core.identity(p.lstat())!=token or not same_image(selected,reader(selected.pid)):
                 raise ValueError('Process or executable changed before checking finished')
         if result.detail:ev.append(result.detail)
-        matches=[]
+        matches=[];reviewed_review=False;reputation_error=False
         try:
-            with intel_lookup() as db:matches=local_match(db,digest)
+            with intel_lookup() as db:
+                matches=local_match(db,digest)
+                # Same local DB snapshot as the downloaded hash indicators.
+                # User-reported and imported claims remain evidence only.
+                try:
+                    from . import reviewed_intel
+                    for message,requires_review in reviewed_intel.advisories(db,digest):
+                        ev.append(message)
+                        if "review data is unavailable or invalid" in message:reputation_error=True
+                        elif requires_review:reviewed_review=True
+                except ImportError:pass
         except Exception as e:
             # sqlite corruption/lock failures must not be represented as no match.
+            reputation_error=True
             ev.append('Local reputation store unavailable: '+type(e).__name__)
         for source,label,updated,provenance in matches:
             ev.append(f'Reported SHA-256 match: {source} | {label} | Updated {updated[:10]} | {provenance} (review only)')
-        # Optional integration: local user reviews are self-reported, not trust.
-        prior=None
-        try:
-            from . import reviewed_intel
-            prior=reviewed_intel.lookup(digest)
-            if prior:ev.append('Local user review: '+str(prior.get('verdict','recorded'))+' (not independent proof)')
-        except ImportError:pass
-        except Exception as e:ev.append('Local review store unavailable: '+type(e).__name__)
         if digest==core.EICAR_SHA or 'eicar' in result.label.lower():status='Harmless test signature'
         elif result.status=='detected':status='Engine detection (file only)'
         elif matches:status='Reported hash match (review)'
-        elif isinstance(prior,dict) and prior.get('verdict')=='malicious':status='User-reported hash (review)'
+        elif reviewed_review:status='User-reported hash (review)'
         elif result.status=='review' or static_review:status='Review / contextual evidence'
-        elif result.status=='no_match':status='No engine match (not proof of safety)'
+        elif result.status=='no_match' and not reputation_error:status='No engine match (not proof of safety)'
         else:status='Unknown / limited'
         return Assessment(status,digest,total,tuple(ev),engine.name,result.label,token)
     except core.Cancelled:raise
