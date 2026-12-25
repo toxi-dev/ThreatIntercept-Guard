@@ -36,12 +36,16 @@ Folder monitoring uses FileObserver change events for monitored directories, a b
 
 Review-only is default; optional user-enabled quarantine attempts a verified, recoverable atomic move from the explicitly selected folder to a same-volume Guard app-specific vault. It refuses unsafe paths, symlinks, changed files, excessive size or no same-volume move; no copy-then-delete fallback and no automatic permanent deletion. A private index is journaled before moving. Quarantine is not encrypted against a privileged/root system and may be removed by uninstalling Guard. Restore copy uses Android's Save As dialog and compares its SHA-256 without opening it; original quarantine is retained. Permanent erase requires a separate explicit confirmation and re-verifies the item digest. Review items and notifications stay on-device.
 
-## Android 0.1.6 optional confirmed-file purge
+## Android 0.1.7 optional confirmed-file purge
 
 The new auto-purge checkbox is OFF by default at every start. Selecting it separately and confirming the explicit destructive-action warning enables the policy for the selected user-owned shared folder, while the foreground monitor is running. It never directly deletes a shared source file: a verified, recoverable atomic quarantine move must first succeed. Only an exact SHA-256 hit from a trusted bundled/online research signature, not an imported hash, may then be erased from Guard's own vault after a separate current digest/ownership verification. EICAR, unknown files, heuristic review, app package advisories, failed/mismatched quarantine, inaccessible paths, protected folders and installed APKs never qualify. Suspicious files may be retained in quarantine awaiting the user's decision; a failed move leaves the original and alerts the user. If permanent deletion fails, the quarantine copy remains available. Each outcome is shown in a private local alert/history and ordinary Android notification. Manual verified erase and restore-copy remain available. No APK uninstall or direct deletion of system files.
 
 Active policy is shown in the foreground notification and in the in-app status. During monitoring the policy controls are read-only and show the actual active state. A new start resets the automatic-purge checkbox to off. Automatic purge refuses to proceed if protection stopped, notification consent was revoked, or the pre-purge authorization record could not be durably saved. Disabling required notification channels stops monitoring instead of performing silent remediation.
 
-## 0.1.6 interface refresh
+## 0.1.7 interface refresh
 
 New Security centre reports actual live-monitoring state and last local activity; Protect tab groups session metrics, configuration, alerts, reviewable quarantine and app privacy. All earlier scanner limits, notification consent and quarantine/purge safeguards remain unchanged.
+
+## 0.1.7 device monitoring and network activity
+
+No folder picker is required. With explicitly granted storage and notification permissions, Guard monitors readable shared internal/removable volumes and visible APKs, including initial package inventory. A resumable traversal and bounded watchers inspect accessible locations over time; skipped files, watcher limits and Android private/system exclusions are reported. Automatic quarantine is limited to eligible regular files in ordinary personal shared folders on the same volume; confirmed permanent purge remains off by default and requires explicit user choice. Network shows local aggregate RX/TX and active connection state; optional Usage Access enables Android-reported Wi-Fi/mobile and UID totals. This is not packet interception, firewall or VPN and does not upload data.
