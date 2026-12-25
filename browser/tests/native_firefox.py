@@ -32,7 +32,7 @@ home.mkdir(exist_ok=True)
 addon_id='guard@threatintercept.toxitechnetwork.org'
 fixed_uuid='73266472-3fff-4c65-99f9-9705b06be12e'
 server=ThreadingHTTPServer(('127.0.0.1',0),H);threading.Thread(target=server.serve_forever,daemon=True).start()
-p=subprocess.Popen([os.environ['GECKODRIVER'],'--port','4449'],stdout=(home/'driver.log').open('w'),stderr=subprocess.STDOUT)
+p=subprocess.Popen([os.environ['GECKODRIVER'],'--port','4449','--allow-system-access'],stdout=(home/'driver.log').open('w'),stderr=subprocess.STDOUT)
 sid=None
 try:
     wait(lambda:request('/status').get('ready'))
@@ -45,7 +45,15 @@ try:
     profile=pathlib.Path(session['capabilities']['moz:profile'])
     def execute(script,args=[]):return request(prefix+'/execute/sync','POST',{'script':script,'args':args})
     def async_js(script,args=[]):return request(prefix+'/execute/async','POST',{'script':script,'args':args})
-    def go(url):return request(prefix+'/url','POST',{'url':url})
+    def go(url):
+        if not url.startswith('moz-extension://'):
+            return request(prefix+'/url','POST',{'url':url})
+        # The WebDriver content navigate endpoint intentionally refuses extension URLs.
+        # Open through Firefox's own browser UI in this disposable automation profile.
+        request(prefix+'/moz/context','POST',{'context':'chrome'})
+        try:execute("gBrowser.selectedTab = gBrowser.addTrustedTab(arguments[0]);", [url])
+        finally:request(prefix+'/moz/context','POST',{'context':'content'})
+        wait(lambda:execute("return document.readyState==='complete' && location.href===arguments[0]", [url]))
     def screenshot(name):
         data=request(prefix+'/screenshot');(home/name).write_bytes(base64.b64decode(data))
     base=f'moz-extension://{fixed_uuid}'
@@ -58,7 +66,7 @@ try:
     assert len(got)==2,got
     for host in ['fixture-threat.example.org','child.fixture-threat.example.org']:
         go(f'http://{host}:{server.server_port}/')
-        assert request(prefix+'/url').startswith(base+'/blocked.html'),request(prefix+'/url')
+        wait(lambda:execute("return location.href.startsWith(arguments[0])",[base+'/blocked.html']))
         assert 'Navigation intercepted' in execute("return document.querySelector('h1').textContent")
     screenshot('firefox-blocked.png')
     go(f'http://unrelated.example.org:{server.server_port}/')
