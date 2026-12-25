@@ -187,9 +187,11 @@ class GuardApp:
         self._layout_job=None
         if self.closed or not self.body.winfo_exists():return
         width=max(1,self.canvas.winfo_width());height=max(1,self.canvas.winfo_height())
-        reqh=self.body.winfo_reqheight()
-        self.canvas.itemconfigure(self.body_window,width=width,height=max(height,reqh))
-        self.canvas.configure(scrollregion=(0,0,width,max(height,reqh)))
+        # Reflow can increase/shrink the requested height on subsequent Tk
+        # geometry passes. Keep an existing bottom scroll position anchored
+        # instead of exposing an old bottom followed by newly invisible rows.
+        old_view=self.canvas.yview()
+        at_bottom=old_view[0]>0 and old_view[1]>=.999
         def wrap(widget):
             if isinstance(widget,tk.Label):
                 try:
@@ -203,7 +205,12 @@ class GuardApp:
                 except (ValueError,tk.TclError):pass
             for child in widget.winfo_children():wrap(child)
         wrap(self.body)
-        self.footer_engine.configure(wraplength=max(200,width-178))
+        reqh=self.body.winfo_reqheight()
+        self.canvas.itemconfigure(self.body_window,width=width,height=max(height,reqh))
+        self.canvas.configure(scrollregion=(0,0,width,max(height,reqh)))
+        if at_bottom:self.canvas.yview_moveto(1)
+        footer_wrap=max(200,width-178)
+        if int(self.footer_engine.cget("wraplength"))!=footer_wrap:self.footer_engine.configure(wraplength=footer_wrap)
     def show(self,page):
         self.page=page
         self.header.configure(text={"Overview":"Security centre","Web":"Web protection","Link":"Link checker","Monitor":"Live protection","Scan":"Scan centre","Results":"Threat findings","History":"Activity"}.get(page,page))

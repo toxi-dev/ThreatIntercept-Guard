@@ -65,8 +65,14 @@ def exercise():
             root.geometry("860x580+0+0")
             for name in app.nav:
                 app.show(name);root.update_idletasks();root.update()
-                app.canvas.yview_moveto(1);root.update_idletasks();root.update()
+                app.canvas.yview_moveto(1)
+                # Additional idle passes let label wrapping and Canvas window
+                # geometry settle. A bottom scroll must stay at the bottom,
+                # not require a second user scroll after reflow.
+                for _ in range(3):root.update_idletasks();root.update()
                 assert app.canvas.yview()[1]>=0.999, (name,app.canvas.yview())
+                root.update_idletasks();root.update()
+                assert app.canvas.yview()[1]>=0.999, (name,"unstable bottom",app.canvas.yview())
                 assert app.nav[name].winfo_ismapped()
                 # Selected navigation remains physically inside its viewport
                 # even if Windows DPI scales rows taller than available space.
