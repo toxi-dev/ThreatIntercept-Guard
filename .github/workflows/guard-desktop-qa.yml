@@ -1,0 +1,55 @@
+name: Guard native source quality gate
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: runner.os == 'Windows'
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+          check-latest: false
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-tk xvfb xauth imagemagick
+      - name: Windows source and real native UI exercises
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { throw 'Source tests failed' }
+          python tests/ui_smoke.py
+          if ($LASTEXITCODE -ne 0) { throw 'Native GUI lifecycle failed' }
+          python tests/reviewed_ui_smoke.py
+          if ($LASTEXITCODE -ne 0) { throw 'Native reviewed intelligence UI failed' }
+      - name: Linux source and real native UI exercises
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: |
+          set -eu
+          python3 -m unittest discover -s tests -v
+          mkdir -p qa-screens
+          GUARD_UI_SCREENSHOT="$PWD/qa-screens/overview.png" xvfb-run -a -s '-screen 0 1280x900x24' python3 tests/ui_smoke.py
+          xvfb-run -a -s '-screen 0 1280x900x24' python3 tests/reviewed_ui_smoke.py
+          xvfb-run -a -s '-screen 0 1280x900x24' python3 -m unittest discover -s tests -p test_process_page.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: runner.os == 'Linux' && always()
+        with:
+          name: Guard-native-source-visuals
+          path: desktop/qa-screens/
+          if-no-files-found: warn
+          retention-days: 7
+
