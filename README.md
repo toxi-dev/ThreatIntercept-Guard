@@ -8,7 +8,7 @@ An independent ToxiTech Network project for local-first malware inspection and d
 | --- | --- | --- |
 | Windows x64 | [0.3.1](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/v0.3.1) | Native scanner, local engine integration, opt-in folder monitoring and signed application updates. Hosted Windows native qualification passed; not Authenticode-signed. |
 | Linux x64 | [0.3.1](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/v0.3.1) | Native scanner, privacy review and opt-in monitored folders while the app remains open. Portable source is available for systems not compatible with the native binary. |
-| Android | [0.1.6](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/android-v0.1.6) | Quick/full/custom inspection of readable APKs and shared files, optional selected-folder monitoring and recoverable quarantine. Android-private and system files remain inaccessible. |
+| Android | [0.1.7](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/android-v0.1.7) | Quick/full/custom inspection of readable APKs and shared files, optional all-readable-storage monitoring, local network statistics and recoverable quarantine. Android-private and system files remain inaccessible. |
 | Browser Guard | [0.2.0 release](https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/v0.2.0) | Local browser blocking with opt-in public malicious-domain warning lists. Firefox permanent installation requires Mozilla signing. |
 
 Keep your OS's real-time protection enabled. A clean or no-match scan is not a guarantee of safety; Guard is not a kernel-level real-time antivirus. Monitoring is opt-in and limited to the documented accessible scope.
@@ -16,7 +16,7 @@ Keep your OS's real-time protection enabled. A clean or no-match scan is not a g
 ## Source and build
 
 - [Desktop source (0.3.1)](desktop/README.md), for Windows and Linux; the Windows 0.3.1 binary passed native hosted CI qualification.
-- [Android source (0.1.6)](android/README.md), native Android controls, with explicit user consent for storage access and monitoring.
+- [Android source (0.1.7)](android/README.md), native Android controls, with explicit user consent for storage access and monitoring.
 - [Browser source](browser/README.md), local opt-in protection.
 
 The exact component source archives are also linked on [GitHub Releases](https://github.com/toxi-dev/ThreatIntercept-Guard/releases). See [Security](SECURITY.md) for reporting and handling concerns.
