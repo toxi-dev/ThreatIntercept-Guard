@@ -1,6 +1,6 @@
 from __future__ import annotations
 import collections, dataclasses, datetime, hashlib, json, math, os, re, shutil, socket
-import stat, struct, subprocess, threading, time, uuid
+import stat, struct, subprocess, threading, time, uuid, tempfile
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable
@@ -108,9 +108,9 @@ class EngineResult:
     label: str = ""
     detail: str = ""
 class Engine:
-    name = "No malware engine"
+    name = "Signature engine not ready"
     version = ""
-    def scan(self,f,cancel,size): return EngineResult("unavailable", detail="ClamAV not available; exact hashes and bounded static inspection only.")
+    def scan(self,f,cancel,size): return EngineResult("unavailable", detail="No verified malware signature engine is ready; exact hashes and bounded static inspection only.")
 def parse_reply(reply):
     # ClamAV reports heuristic/PUA/limit alerts with FOUND as well. Never
     # permit those uncertain classifications to authorize a move.
@@ -177,21 +177,29 @@ def engine_binary(name):
 def process_flags(): return getattr(subprocess,"CREATE_NO_WINDOW",0) if os.name=="nt" else 0
 class CliEngine(Engine):
     name = "ClamAV command line (slower)"
-    def __init__(self,exe):
+    def __init__(self,exe,database=None,env=None,managed=False):
         self.exe = str(Path(exe).resolve(strict=True))
-        result=subprocess.run([self.exe,"--version"],capture_output=True,timeout=10,creationflags=process_flags())
+        self.env=env;self.cwd=str(Path(self.exe).parent) if managed else None
+        self.options=[] if database is None else ["--database="+str(database)]
+        if managed:self.name="Guard-managed ClamAV";self.options.append("--official-db-only=yes")
+        result=subprocess.run([self.exe,"--version",*self.options],capture_output=True,timeout=15,creationflags=process_flags(),env=self.env,cwd=self.cwd)
         if result.returncode:raise ValueError("ClamAV version check failed")
         self.version=result.stdout.decode("utf-8","replace").strip()[:240]
-        # ClamAV installation may have no database. Actual scan failures
-        # are reported as incomplete, never clean.
+        # Merely reporting a version is not proof the signature database loads.
+        # Use a harmless synthetic in-memory fixture, never a user file.
+        with tempfile.TemporaryFile() as f:
+            sample=b"ThreatIntercept harmless scanner readiness fixture.\n"
+            f.write(sample);f.flush();f.seek(0)
+            ready=self.scan(f,threading.Event(),len(sample))
+        if ready.status!="no_match":raise ValueError("ClamAV engine or definitions not ready")
     def scan(self,f,cancel,size):
         if size>MAX_ENGINE_FILE:return EngineResult("incomplete",detail="File exceeds this client's 100 MiB engine limit")
         f.seek(0)
         try:
             # stdin is a read-only open file; no path races between engine
             # and hash traversal, no shell and no remove/move switches.
-            with subprocess.Popen([self.exe,"--stdout","--no-summary","--alert-exceeds-max=yes","-"],
-                    stdin=f,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,creationflags=process_flags()) as proc:
+            with subprocess.Popen([self.exe,*self.options,"--stdout","--no-summary","--alert-exceeds-max=yes","-"],
+                    stdin=f,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,creationflags=process_flags(),env=self.env,cwd=self.cwd) as proc:
                 end=time.monotonic()+120
                 while True:
                     if cancel.is_set():
@@ -214,6 +222,10 @@ def choose_engine(mode="auto",path=None):
         for p in ([path] if path else ["/run/clamav/clamd.ctl","/var/run/clamav/clamd.sock","/run/clamd.scan/clamd.sock","/run/clamav/clamd.sock"]):
             try:return DaemonEngine(p)
             except (OSError,ValueError):pass
+    if mode=="auto":
+        from . import managed_engine
+        selected=managed_engine.engine()
+        if selected is not None:return selected
     if mode in ("auto","cli"):
         exe=path if mode=="cli" and path else engine_binary("clamscan")
         if exe:
@@ -291,14 +303,16 @@ def inspect_file(p,engine,cancel,privacy=False,intel_db=None):
                 result=engine.scan(f,cancel,total);conf=result.status=="detected"
             if identity(os.fstat(f.fileno()))!=identity(start) or identity(p.lstat())!=identity(start):
                 return Finding(str(p),"incomplete",total,sha,kind,evidence=["File changed before the scan finished"],engine=engine.name)
+            review_evidence=bool(ev) or (bool(result.detail) and result.status!='unavailable')
             if result.detail:ev.append(result.detail)
             if intel_db is not None:
                 from .intel import matches
                 for source,label,updated,provenance in matches(intel_db,sha):
+                    review_evidence=True
                     ev.append(f"Local indicator match: {source} | {label} | Updated {updated[:10]} | {provenance}. Review only.")
             status=result.status
             if status=="unavailable":status="hash_only"
-            if status in ("no_match","hash_only") and ev and any(not e.startswith("ClamAV not available") for e in ev):status="review"
+            if status in ("no_match","hash_only") and review_evidence:status="review"
             return Finding(str(p),status,total,sha,kind,result.label,ev,engine.name,conf,identity(start))
     except Cancelled:raise
     except (OSError,ValueError) as e:return Finding(str(p),"errors",evidence=[f"Cannot read file: {type(e).__name__}"])

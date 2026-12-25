@@ -12,6 +12,7 @@ def main(argv=None):
     e=sub.add_parser("engine");e.add_argument("--engine",choices=("auto","daemon","cli","none"),default="auto");e.add_argument("--engine-path")
     u=sub.add_parser("update-signatures");u.add_argument("--yes",action="store_true",help="Authorize installed official freshclam to contact update servers")
     q=sub.add_parser("quarantine");q.add_argument("path");q.add_argument("--confirm",action="store_true",help="Explicitly confirm a recoverable move after a fresh scan")
+    setup=sub.add_parser("engine-setup");setup.add_argument("--yes",action="store_true",help="Download and configure official Guard-managed engine and malware signatures in per-user storage")
     sub.add_parser("quarantine-list");r=sub.add_parser("restore");r.add_argument("id");r.add_argument("--confirm",action="store_true")
     sub.add_parser("history");sub.add_parser("gui");sub.add_parser("defender-status");d=sub.add_parser("defender-scan");d.add_argument("path");d.add_argument("--confirm",action="store_true")
     u=sub.add_parser("update-defender");u.add_argument("--yes",action="store_true")
@@ -28,6 +29,10 @@ def main(argv=None):
             launch();return 0
         if a.action=="engine":
             eng=core.choose_engine(a.engine,a.engine_path);print(eng.name,eng.version or "No verified external engine");return 0
+        if a.action=="engine-setup":
+            if not a.yes:print("Use --yes only if you authorize the verified vendor engine download and official signature refresh. No OS settings change.");return 2
+            from . import managed_engine
+            print(managed_engine.setup(cancel,lambda line:print(line,flush=True)));return 0
         if a.action=="update-signatures":
             if not a.yes:print("Use --yes only if you authorize installed official freshclam to contact ClamAV update servers.");return 2
             ok,detail=core.update_signatures(cancel);print(detail);return 0 if ok else 2

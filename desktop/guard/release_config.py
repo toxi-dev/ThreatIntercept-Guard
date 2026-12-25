@@ -1,5 +1,5 @@
 """Public release verification key. NEVER include a publisher private key."""
-VERSION_CODE = 8
+VERSION_CODE = 9
 MANIFEST_BASE = 'https://raw.githubusercontent.com/toxi-dev/ThreatIntercept-Guard/main/updates/'
 PUBLISHER_RELEASE_ROOT = 'https://github.com/toxi-dev/ThreatIntercept-Guard/releases/download/'
 PUBLIC_KEY_SHA256 = '9a774eb3401966e5ceab3dbd112dae2b893539da175466e01b968d69e6a889cf'

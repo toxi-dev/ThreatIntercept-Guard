@@ -1,0 +1,270 @@
+{
+  "linux-x64": {
+    "bin": "bin/clamscan",
+    "files": {
+      "bin/clamscan": {
+        "executable": true,
+        "sha256": "d5c88da1877829e0d80fe009156deb548ac5ff2658b2b1e999762aac855d5ccf",
+        "size": 207064,
+        "source": "./usr/local/bin/clamscan"
+      },
+      "bin/freshclam": {
+        "executable": true,
+        "sha256": "be46ede1b48850ab135366a5b3323182c838de7f9f2eee61d5c9ffefe51e915f",
+        "size": 84192,
+        "source": "./usr/local/bin/freshclam"
+      },
+      "bin/sigtool": {
+        "executable": true,
+        "sha256": "34b2cfe9d0df4017192ac952cccff2048a7193dc8072de2ebebcf1779fe93a63",
+        "size": 18356224,
+        "source": "./usr/local/bin/sigtool"
+      },
+      "etc/certs/clamav.crt": {
+        "executable": false,
+        "sha256": "60200e4b4b1b1b7257bb4550487aeb142034341f3300a8526e77a3134a940e9d",
+        "size": 1976,
+        "source": "./usr/local/etc/certs/clamav.crt"
+      },
+      "lib/libclamav.so": {
+        "link": "libclamav.so.12",
+        "source": "./usr/local/lib/libclamav.so"
+      },
+      "lib/libclamav.so.12": {
+        "link": "libclamav.so.12.1.0",
+        "source": "./usr/local/lib/libclamav.so.12"
+      },
+      "lib/libclamav.so.12.1.0": {
+        "executable": false,
+        "sha256": "d8bba01808d16d274f8e35bca3befa05b40c8b40b8181381a10f330a847d81f5",
+        "size": 22057792,
+        "source": "./usr/local/lib/libclamav.so.12.1.0"
+      },
+      "lib/libclammspack.so": {
+        "link": "libclammspack.so.0",
+        "source": "./usr/local/lib/libclammspack.so"
+      },
+      "lib/libclammspack.so.0": {
+        "link": "libclammspack.so.0.8.0",
+        "source": "./usr/local/lib/libclammspack.so.0"
+      },
+      "lib/libclammspack.so.0.8.0": {
+        "executable": false,
+        "sha256": "215371cfd585f8a8ce166352b3b64d6f212a675c66229a152688c552becb9f91",
+        "size": 80376,
+        "source": "./usr/local/lib/libclammspack.so.0.8.0"
+      },
+      "lib/libclamunrar.so": {
+        "link": "libclamunrar.so.12",
+        "source": "./usr/local/lib/libclamunrar.so"
+      },
+      "lib/libclamunrar.so.12": {
+        "link": "libclamunrar.so.12.1.0",
+        "source": "./usr/local/lib/libclamunrar.so.12"
+      },
+      "lib/libclamunrar.so.12.1.0": {
+        "executable": false,
+        "sha256": "70e373601ff8ab467a032285876d37e79ca29064a38390b737c230a3b88acb3d",
+        "size": 270536,
+        "source": "./usr/local/lib/libclamunrar.so.12.1.0"
+      },
+      "lib/libclamunrar_iface.so": {
+        "link": "libclamunrar_iface.so.12",
+        "source": "./usr/local/lib/libclamunrar_iface.so"
+      },
+      "lib/libclamunrar_iface.so.12": {
+        "link": "libclamunrar_iface.so.12.1.0",
+        "source": "./usr/local/lib/libclamunrar_iface.so.12"
+      },
+      "lib/libclamunrar_iface.so.12.1.0": {
+        "executable": false,
+        "sha256": "6fbd76ee865b9d5ffc34393d329f762f61c2f8e89db355e2bb4b1d68c69baf74",
+        "size": 22792,
+        "source": "./usr/local/lib/libclamunrar_iface.so.12.1.0"
+      },
+      "lib/libfreshclam.so": {
+        "link": "libfreshclam.so.4",
+        "source": "./usr/local/lib/libfreshclam.so"
+      },
+      "lib/libfreshclam.so.4": {
+        "link": "libfreshclam.so.4.0.0",
+        "source": "./usr/local/lib/libfreshclam.so.4"
+      },
+      "lib/libfreshclam.so.4.0.0": {
+        "executable": false,
+        "sha256": "cdf3b6c15870b2f48f0229e5e0aa9faf802a1cf30f5685f20668f4f9d6f44d04",
+        "size": 19474312,
+        "source": "./usr/local/lib/libfreshclam.so.4.0.0"
+      },
+      "sbin/clamd": {
+        "executable": true,
+        "sha256": "bf5d92ed5a9df3e26518ecf27e0cb436efed2cc0cda0af17b41305932b04cdcf",
+        "size": 223480,
+        "source": "./usr/local/sbin/clamd"
+      }
+    },
+    "freshclam": "bin/freshclam",
+    "name": "clamav-1.5.5.linux.x86_64.deb",
+    "sha256": "fff17fb1f8917d1ea1308c9736dabe376077458aba000a5dadcce7193a8c538c",
+    "size": 107577342
+  },
+  "windows-x64": {
+    "bin": "clamscan.exe",
+    "files": {
+      "COPYING.txt": {
+        "sha256": "0c4fd2fa9733fc9122503797648710851e4ee6d9e4969dd33fcbd8c63cd2f584",
+        "size": 18738,
+        "source": "clamav-1.5.5.win.x64/COPYING.txt"
+      },
+      "README.md": {
+        "sha256": "9506726860097fcf9485af4fcd899fcb6114db780be0dc3d99e0a3f3f27004c6",
+        "size": 5659,
+        "source": "clamav-1.5.5.win.x64/README.md"
+      },
+      "certs/clamav.crt": {
+        "sha256": "60200e4b4b1b1b7257bb4550487aeb142034341f3300a8526e77a3134a940e9d",
+        "size": 1976,
+        "source": "clamav-1.5.5.win.x64/certs/clamav.crt"
+      },
+      "clamd.exe": {
+        "sha256": "7d340f777663ef655b0a6e35dd5bc9200cc3c3680f43b75fdaa07277314da04e",
+        "size": 279552,
+        "source": "clamav-1.5.5.win.x64/clamd.exe"
+      },
+      "clamscan.exe": {
+        "sha256": "0662897fc4a4bdc2e27edc0a2740b78b94a5e78588af5cc60f6d04fe02d96be0",
+        "size": 292352,
+        "source": "clamav-1.5.5.win.x64/clamscan.exe"
+      },
+      "concrt140.dll": {
+        "sha256": "4f500992a53c41a0ba44a11c33c481d8763505a7453be12d85107856ab8fb332",
+        "size": 322560,
+        "source": "clamav-1.5.5.win.x64/concrt140.dll"
+      },
+      "freshclam.exe": {
+        "sha256": "63092fb85ab8dbc685d77448d50480f2b27af01a83e5b4c9da689c0f85eef5c1",
+        "size": 264192,
+        "source": "clamav-1.5.5.win.x64/freshclam.exe"
+      },
+      "json-c.dll": {
+        "sha256": "f0483e7bdd1d0d53ade1ffa86786e989969ac3ccdc508436f025a5e6cb04158e",
+        "size": 64000,
+        "source": "clamav-1.5.5.win.x64/json-c.dll"
+      },
+      "libbz2.dll": {
+        "sha256": "52fcbab1be0523b7adb6f016f351da1f81e1f0f228fda54cbcd2da5d2429f2b3",
+        "size": 78336,
+        "source": "clamav-1.5.5.win.x64/libbz2.dll"
+      },
+      "libclamav.dll": {
+        "sha256": "7626eed468c71aaa4ea275bdb44eb8e1ff8d82d55eafe014876d375812e09a64",
+        "size": 31223296,
+        "source": "clamav-1.5.5.win.x64/libclamav.dll"
+      },
+      "libclammspack.dll": {
+        "sha256": "4ae8de0eb79aa25c5a9a11b0b8f28245c9f1dafd674c5cf20bb28736ab0bc9fa",
+        "size": 116736,
+        "source": "clamav-1.5.5.win.x64/libclammspack.dll"
+      },
+      "libclamunrar.dll": {
+        "sha256": "7512d919ad04893fb26c13ff3d33ed6ecdc7d354793c07ac99677ade313e48eb",
+        "size": 442368,
+        "source": "clamav-1.5.5.win.x64/libclamunrar.dll"
+      },
+      "libclamunrar_iface.dll": {
+        "sha256": "06b24fde7ad4a12fe0696d8e2df823fa9f334c97da16bf4ec2449acabc7ff430",
+        "size": 46592,
+        "source": "clamav-1.5.5.win.x64/libclamunrar_iface.dll"
+      },
+      "libcrypto-3-x64.dll": {
+        "sha256": "e3c206d86d70f99b89048870429e310e5466d5ffbb4865709696f8f0685087ec",
+        "size": 7049216,
+        "source": "clamav-1.5.5.win.x64/libcrypto-3-x64.dll"
+      },
+      "libcurl.dll": {
+        "sha256": "0dfd6176867261c37170e4d15b059c283dc6aee5aaa7df034200c4c3f8708ca4",
+        "size": 851456,
+        "source": "clamav-1.5.5.win.x64/libcurl.dll"
+      },
+      "libfreshclam.dll": {
+        "sha256": "9027b594708752414456f624133ea3335754cc52dda6e2bc31818912930b0fb2",
+        "size": 29216256,
+        "source": "clamav-1.5.5.win.x64/libfreshclam.dll"
+      },
+      "libssl-3-x64.dll": {
+        "sha256": "d6015f8a2c2b01c7c5dfd81cfc9fc90566aa312c278671dd29a23916e208de65",
+        "size": 1303552,
+        "source": "clamav-1.5.5.win.x64/libssl-3-x64.dll"
+      },
+      "libxml2.dll": {
+        "sha256": "7a38ab4b6000444fb73baa27054f63893c66dff9734e8d18b7da78426fcc9116",
+        "size": 1215488,
+        "source": "clamav-1.5.5.win.x64/libxml2.dll"
+      },
+      "msvcp140.dll": {
+        "sha256": "a4c2229bdc2a2a630acdc095b4d86008e5c3e3bc7773174354f3da4f5beb9cde",
+        "size": 575056,
+        "source": "clamav-1.5.5.win.x64/msvcp140.dll"
+      },
+      "msvcp140_1.dll": {
+        "sha256": "91cd05c16c61c39788c47434602a59c17f5b08dbb3eee04ce85f8d5b70e8e604",
+        "size": 35808,
+        "source": "clamav-1.5.5.win.x64/msvcp140_1.dll"
+      },
+      "msvcp140_2.dll": {
+        "sha256": "713f17b253d802d283d306ce75647e37d83a546aeb1a881e5d9e529e856c007e",
+        "size": 268880,
+        "source": "clamav-1.5.5.win.x64/msvcp140_2.dll"
+      },
+      "msvcp140_atomic_wait.dll": {
+        "sha256": "aede4ec454a82f146eb4a721e616e2086870107d88aabc6b0bd1eea0a505d935",
+        "size": 50664,
+        "source": "clamav-1.5.5.win.x64/msvcp140_atomic_wait.dll"
+      },
+      "msvcp140_codecvt_ids.dll": {
+        "sha256": "d52d349fbbe6abc61965c07e04cc82d8ee0cea1de7faf90a838964e3f40acedd",
+        "size": 31744,
+        "source": "clamav-1.5.5.win.x64/msvcp140_codecvt_ids.dll"
+      },
+      "nghttp2.dll": {
+        "sha256": "eadc95dc640c8bfafceabd2c81423341956f3245803a244ef78f55c63fc9c18e",
+        "size": 156672,
+        "source": "clamav-1.5.5.win.x64/nghttp2.dll"
+      },
+      "pcre2-8.dll": {
+        "sha256": "158e432bb60f5b954664ead53251afcecc9a9e366004169660ac9e5f5f1a5a32",
+        "size": 386048,
+        "source": "clamav-1.5.5.win.x64/pcre2-8.dll"
+      },
+      "pdcurses.dll": {
+        "sha256": "7c92a1cb87fca56545159e98eed15d576197f88edaa06d10a73812ea79a2db49",
+        "size": 251904,
+        "source": "clamav-1.5.5.win.x64/pdcurses.dll"
+      },
+      "pthreadVC3.dll": {
+        "sha256": "b671e3d2f2ea28bd2630e59caf82c6356322c7dbae7b350733f936b92448bafc",
+        "size": 103936,
+        "source": "clamav-1.5.5.win.x64/pthreadVC3.dll"
+      },
+      "sigtool.exe": {
+        "sha256": "91513a3518bb87c18a7254ab8ac3d3edb366b35a65e558ec00711da1cc82e3a5",
+        "size": 29250560,
+        "source": "clamav-1.5.5.win.x64/sigtool.exe"
+      },
+      "vcruntime140.dll": {
+        "sha256": "02c6aa0e6e624411a9f19b0360a7865ab15908e26024510e5c38a9c08362c35a",
+        "size": 119888,
+        "source": "clamav-1.5.5.win.x64/vcruntime140.dll"
+      },
+      "vcruntime140_1.dll": {
+        "sha256": "7dd9aa02e271c68ca6d5f18d651d23a15d7259715af43326578f7dde27f37637",
+        "size": 49640,
+        "source": "clamav-1.5.5.win.x64/vcruntime140_1.dll"
+      }
+    },
+    "freshclam": "freshclam.exe",
+    "name": "clamav-1.5.5.win.x64.zip",
+    "sha256": "90169f5e551010bfbd0208b50d9b2fa8988ef396cccbd46b0cc8cae03e22a4a4",
+    "size": 225800047
+  }
+}

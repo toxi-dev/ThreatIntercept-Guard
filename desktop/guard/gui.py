@@ -4,7 +4,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 import queue, threading, json, time, os, sys, webbrowser
 from pathlib import Path
-from . import core, intel, monitor, updates, release_config, web, __version__
+from . import core, intel, monitor, updates, release_config, web, managed_engine, __version__
 BG="#0D1117";SIDEBAR="#111821";PANEL="#161D26";PANEL2="#25303E";TEXT="#F4F7FB";MUTED="#AEBBC9";RED="#E83C54";GREEN="#75DCB1";AMBER="#FFC27A";BORDER="#293544"
 FONT=("Segoe UI" if os.name=="nt" else "DejaVu Sans",10)
 ASSETS=Path(__file__).parent/"assets"
@@ -202,7 +202,7 @@ class GuardApp:
             self.label(f,explanation,9,MUTED,PANEL,wraplength=330,justify="left").pack(anchor="w",padx=15,pady=(3,7))
             ttk.Button(f,text=action,command=lambda:self.show(destination)).pack(anchor="w",padx=15,pady=(0,10))
             return f
-        module(0,0,"Malware engine",self.engine_text,"Local scanning; OS protection remains separate.","Manage engines","Updates")
+        module(0,0,"Malware engine",self.engine_text,"Local scanning; OS protection remains separate.","Set up / refresh engine","Updates")
         module(1,0,"Live device protection",self.monitor_status,"Inspect accessible local volumes and changed files.","Open protection","Monitor")
         self.overview_incidents=tk.StringVar(value=f"{len(self.monitor_alerts):,} retained monitoring alerts")
         module(0,1,"Threats & quarantine",self.overview_incidents,"Inspect findings before taking action.","Review alerts","Monitor")
@@ -216,13 +216,13 @@ class GuardApp:
     def refresh_overview(self):
         if self.page!="Overview" or not hasattr(self,"overview_head") or not self.overview_head.winfo_exists():return
         status=self.monitor_status.get()
-        active=self.monitor_running and status.startswith(("Device protection active","Folder protection active"))
+        active=self.monitor_running and status.startswith(("Device protection active","Folder protection active","Limited monitoring"))
         health=self.monitor_health
         ready=active and health is not None and not health['warning'] and not health['pending'] and time.monotonic()-health['time']<120
         if self.scan_running:title="Scanning your device";detail="Local inspection in progress. You can follow activity in Scan centre.";color=TEXT
-        elif ready:title="Device protection active" if status.startswith("Device protection active") else "Folder protection active";detail=self.monitor_detail.get();color=GREEN
+        elif ready and not status.startswith("Limited monitoring"):title="Device protection active" if status.startswith("Device protection active") else "Folder protection active";detail=self.monitor_detail.get();color=GREEN
         elif active:
-            title=("Device monitoring · sweeping" if health and health.get("scope")=="device" else "Monitoring · limited coverage" if health and health['warning'] else "Monitoring · inspection pending")
+            title=("Monitoring · signature engine not ready" if status.startswith("Limited monitoring") else "Device monitoring · sweeping" if health and health.get("scope")=="device" else "Monitoring · limited coverage" if health and health['warning'] else "Monitoring · inspection pending")
             detail=self.monitor_detail.get()
             if health and time.monotonic()-health['time']>=120:detail="Waiting for the next scan cycle; last coverage reading is over two minutes old."
             color=AMBER
@@ -245,6 +245,10 @@ class GuardApp:
         tk.Label(c,textvariable=self.monitor_status,bg=PANEL,fg=TEXT if self.monitor_running else MUTED,font=(FONT[0],14,"bold"),anchor="w").pack(fill="x",pady=(8,4))
         tk.Label(c,textvariable=self.monitor_detail,bg=PANEL,fg=MUTED,font=(FONT[0],9),anchor="w",wraplength=730,justify="left").pack(fill="x",pady=(0,5))
         self.label(c,"Cycles through accessible local files while Guard stays open. Polling, not a kernel hook: keep OS protection enabled. Protected paths, links, network/virtual filesystems and offline cloud placeholders are excluded.",9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w")
+        if not self.engine_available and not self.monitor_running:
+            ttk.Button(c,text="Set up Guard's malware engine",style="Accent.TButton",command=self.begin_managed_setup).pack(anchor="w",pady=(5,2))
+            self.label(c,"Without a ready signature engine, Guard performs limited local hash and static checks.",9,AMBER,PANEL,wraplength=730,justify="left").pack(anchor="w")
+        if os.name=="nt":self.label(c,size=9,fg=MUTED,bg=PANEL,textvariable=self.defender_text,wraplength=730,justify="left").pack(anchor="w",pady=(3,0))
         scope_row=self.frame(c);scope_row.pack(fill="x",pady=(8,3))
         self.label(scope_row,"Scope",10,TEXT,PANEL,True).pack(side="left",padx=(0,12))
         for mode,title in (("device","Whole device (recommended)"),("folders","Custom personal folders")):
@@ -282,6 +286,7 @@ class GuardApp:
         try:p=monitor.validate_policy(monitor.Policy(tuple(self.monitor_roots) if scope=="folders" else (),self.monitor_policy.get(),self.monitor_review.get(),self.monitor_native.get(),scope=scope))
         except (OSError,ValueError) as e:messagebox.showwarning("Monitor",str(e));return
         detail=("Monitor accessible local volumes automatically, including existing and changed files, while Guard stays open. The first sweep and revisits take time; inaccessible, network, virtual and linked paths are excluded. This does not block execution or replace OS protection." if scope=="device" else "Monitor selected personal folders while Guard stays open, including existing and changed accessible files.")+" No device file or hash is uploaded by Guard. Automatic isolation/deletion, if explicitly enabled, is limited to eligible owned files in Downloads, Desktop and Documents; other detections notify only."
+        if not self.engine_available:detail+= "\n\nSIGNATURE ENGINE NOT READY: this session may be limited to hash and static checks. Use Set up Guard malware engine first for broad signature scanning."
         if p.confirmed=='purge':detail+="\n\nPERMANENT DELETION ENABLED: confirmed actual local-engine detections in eligible files will first be moved to quarantine, verified, then permanently deleted with no recovery. This can destroy a false-positive file. No SSD physical-erasure guarantee. Harmless EICAR tests are excluded."
         elif p.confirmed=='quarantine':detail+="\n\nConfirmed detections in eligible personal files are temporarily isolated."
         if p.isolate_review:detail+="\n\nEligible uncertain indicators will be moved to reversible quarantine for your decision. Privacy-only findings and unsafe/shared paths are not moved."
@@ -443,7 +448,9 @@ class GuardApp:
         if self.update_running and self.update_kind=="download":self.upbar=ttk.Progressbar(app,mode="determinate",maximum=100);self.upbar.pack(fill="x",pady=(6,0))
         c=self.card("Malware definitions")
         tk.Label(c,textvariable=self.engine_text,bg=PANEL,fg=TEXT,font=(FONT[0],10),wraplength=730,justify="left",anchor="w").pack(fill="x",pady=(6,6))
-        a=self.frame(c);a.pack(fill="x");ttk.Button(a,text="Update ClamAV signatures",command=self.begin_update).pack(side="left",padx=(0,8));ttk.Button(a,text="Refresh status",command=self.probe_engine).pack(side="left")
+        a=self.frame(c);a.pack(fill="x");ttk.Button(a,text="Set up / refresh Guard engine",style="Accent.TButton",command=self.begin_managed_setup,state="disabled" if self.update_running or self.monitor_running else "normal").pack(side="left",padx=(0,8));ttk.Button(a,text="Refresh status",command=self.probe_engine).pack(side="left",padx=(0,8))
+        ttk.Button(c,text="Update separately installed ClamAV",command=self.begin_update).pack(anchor="w",pady=(5,0))
+        self.label(c,"Official ClamAV engine installs into Guard's own per-user storage. No manual folder, system service or Defender changes.",9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w",pady=(7,0))
         if os.name=="nt":
             tk.Label(c,textvariable=self.defender_text,bg=PANEL,fg=MUTED,font=(FONT[0],9),anchor="w",wraplength=700,justify="left").pack(fill="x",pady=(8,4))
             ttk.Button(c,text="Update Microsoft Defender definitions",command=self.begin_defender_update).pack(anchor="w")
@@ -513,7 +520,7 @@ class GuardApp:
         ttk.Button(popup,text="Remove selected source",command=remove).pack(anchor="w",padx=14,pady=(0,14))
     def probe_engine(self):
         if self.scan_running or self.update_running or self.monitor_running:return
-        self.engine_text.set("Checking local ClamAV…")
+        self.engine_text.set("Checking local malware engine and definitions…")
         threading.Thread(target=lambda:self.queue.put(("engine",core.choose_engine())),daemon=True).start()
     def start(self,mode):
         if self.scan_running or self.update_running or self.monitor_running:
@@ -555,6 +562,15 @@ class GuardApp:
             try:self.queue.put(("action",action,True,func()))
             except Exception as e:self.queue.put(("action",action,False,str(e)))
         threading.Thread(target=job,daemon=True).start()
+    def begin_managed_setup(self):
+        if self.scan_running or self.update_running or self.monitor_running:return
+        try:pkg=managed_engine.package()
+        except ValueError as e:messagebox.showwarning("Malware engine",str(e));return
+        detail="Guard will fetch the verified official ClamAV engine ("+format_bytes(pkg["size"])+") if needed, then initialize the official signed malware definitions (additional download and disk space). Everything stays in your Guard data directory. No administrator access, system service or Defender changes. The engine is ready only after definitions load and a harmless scan succeeds."
+        if not messagebox.askyesno("Set up Guard malware engine",detail,parent=self.root):return
+        self.cancel=threading.Event();self.update_kind="engine";self.update_progress.set("Preparing official engine…")
+        self.background_action("Malware engine setup",lambda:managed_engine.setup(self.cancel,lambda text:self.queue.put(("engine_progress",text))))
+        self.show("Updates")
     def begin_update(self):
         if self.scan_running or self.update_running or self.monitor_running:return
         if not messagebox.askyesno("Official signature update","Run installed freshclam now? It contacts ClamAV's signature update servers. No local files are uploaded. An active update service may prevent a second updater from running."):return
@@ -570,13 +586,14 @@ class GuardApp:
             if typ=="web_feed":
                 self.web_busy=False;self.web_status.set(q[1]);self.web_next=time.monotonic()+(3600 if q[1].startswith("Update failed") else 86400)
             elif typ=="engine":
-                self.engine=q[1];self.engine_available=bool(self.engine.version);self.engine_text.set(self.engine.name+("  ·  "+self.engine.version if self.engine.version else "  ·  Install ClamAV for broad signature scanning"))
+                self.engine=q[1];self.engine_available=bool(self.engine.version);self.engine_text.set(self.engine.name+("  ·  "+self.engine.version if self.engine.version else "  ·  Set up Guard malware engine in Updates"))
+                if self.page=="Monitor" and not self.monitor_running:self.show("Monitor")
             elif typ=="defender_status":
                 d=q[1]
                 self.defender_text.set(("Windows Defender: "+("enabled" if d.get("enabled") else "not enabled")+" · real-time "+("on" if d.get("realtime") else "off")+" · definitions "+str(d.get("age_days"))+" day(s) old") if d.get("available") else "Windows Defender status unavailable")
             elif typ=="monitor":
                 kind,data=q[1:]
-                if kind=="running":self.monitor_status.set(("Device protection active · " if data.get("scope")=="device" else "Folder protection active · ")+data['engine']);self.monitor_detail.set("Checking existing and changed files.")
+                if kind=="running":self.monitor_status.set((("Device protection active · " if data.get("scope")=="device" else "Folder protection active · ") if data.get("version") else "Limited monitoring · ")+data['engine']);self.monitor_detail.set("Checking existing and changed files.")
                 elif kind=="status":
                     self.monitor_health=data
                     if data.get("scope")=="device":
@@ -592,6 +609,7 @@ class GuardApp:
                 elif kind=="stopped":
                     self.monitor_running=False;self.monitor_health=None;self.monitor_status.set("Live protection off");self.monitor_detail.set(f"Stopped · {data['scanned']:,} files scanned · {data['alerts']} alerts")
                     if self.page in ("Monitor","Overview"):self.show(self.page)
+            elif typ=="engine_progress":self.update_progress.set(q[1])
             elif typ=="download_progress":
                 done,total=q[1:];self.update_progress.set(f"{format_bytes(done)} of {format_bytes(total)} · {done*100//total}%")
                 if hasattr(self,"upbar") and self.upbar.winfo_exists():self.upbar.configure(value=done*100/total)
@@ -633,7 +651,7 @@ class GuardApp:
                     else:messagebox.showinfo(action,data if isinstance(data,str) else core.safe_display(data.get("original","")))
                 else:messagebox.showwarning(action,str(data))
                 self.show(self.page)
-                if action=="Signature update":self.probe_engine()
+                if action in ("Signature update","Malware engine setup"):self.probe_engine()
                 if action=="Defender definition update":threading.Thread(target=lambda:self.queue.put(("defender_status",core.defender_status())),daemon=True).start()
         if self.scan_running:self.stats_update()
         self.refresh_overview();self.refresh_web_status()

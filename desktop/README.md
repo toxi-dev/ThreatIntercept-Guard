@@ -1,4 +1,4 @@
-# ThreatIntercept Guard 0.3.5
+# ThreatIntercept Guard 0.3.6
 
 0.3.1 redesign: native security centre with live protection status, quick/full/custom scan shortcuts, separated last-scan metrics and grouped security modules. No engine, monitoring, quarantine or permission defaults changed.
 
@@ -6,7 +6,7 @@ A fully open-source, local-first endpoint scanner for Windows and Linux. Guard r
 
 ## Run
 
-- **Windows x64 installer (recommended):** download and run the verified `ThreatIntercept-Guard-0.3.5-Windows-x64-Setup.exe`. The current-user installation adds Guard to the Start menu and Windows installed apps. Uninstall preserves your Guard settings and quarantine. No Windows Authenticode signature is claimed. Verify the publisher-signed manifest and SHA-256; keep Defender enabled.
+- **Windows x64 installer (recommended):** download and run the verified `ThreatIntercept-Guard-0.3.6-Windows-x64-Setup.exe`. The current-user installation adds Guard to the Start menu and Windows installed apps. Uninstall preserves your Guard settings and quarantine. No Windows Authenticode signature is claimed. Verify the publisher-signed manifest and SHA-256; keep Defender enabled.
 - **Windows x64 standalone (optional):** extract the entire release archive and double-click `ThreatInterceptGuard.exe`; the `CLI` subfolder contains the terminal app. The standalone runtime is bundled; no Python or administrator privileges needed for basic scans. Unsigned Windows packages may display an unknown-publisher warning. Verify the signed official release manifest and package SHA-256 before use. Do not disable your existing antivirus.
 - **Linux x64 standalone:** extract the entire release archive and run `./ThreatInterceptGuard`. The native package is built on Ubuntu 24.04/glibc 2.39. A working X11/XWayland environment is required. Older glibc distributions and ARM should use the portable source package instead. Native CLI: `CLI/ThreatInterceptGuardCLI`.
 - **Linux portable source:** extract and run `./launch-guard.sh`; requires Python >=3.10 and Tk (`python3-tk` on Debian/Ubuntu). `./install-linux.sh` adds a per-user app-menu entry without root privileges. Windows source users can run `Launch Guard.cmd` with Python and Tk installed.
@@ -33,6 +33,12 @@ Choose one confirmed-threat action per session. In whole-device scope automatic 
 Optional **Temporarily isolate eligible unconfirmed indicators**: local indicator matches or malware-oriented heuristic signals may be held in reversible quarantine, awaiting your review. Guard notifies you and provides the same local quarantine/restore workflow; it does NOT auto-delete uncertain findings. Privacy-only findings, sensitive/hidden/system paths, linked files, shared-writable paths, non-owned files, different filesystems and elevated sessions are refused for automatic mutation. Windows checks owner SID and rejects broad write/delete DACL grants to unrelated identities; unknown ACL layouts fail closed. Existing quarantines made in earlier versions without recorded confirmation cannot be permanently purged.
 
 Native notifications are requested using a fixed-text Windows native notification balloon or Linux `notify-send` if available, subject to OS settings and focus assist. Guard always retains in-app alerts; locally saved alert records include file path, time, short evidence and action (no contents and no transmission). To restore or permanently delete a selected quarantine item, stop monitoring first. A restore may reintroduce a threat, so use care. Guard never alters or disables OS protection.
+
+## Built-in engine setup (0.3.6)
+
+In **Live protection** or **Updates**, click **Set up / refresh Guard engine**. Guard retrieves the pinned official Cisco Talos ClamAV 1.5.5 portable distribution (Windows x64 ~216 MiB or Linux x64 ~103 MiB), verifies the full archive and each selected runtime file, installs privately without administrator access, and uses official FreshClam to initialize virus definitions. Initial signatures require an additional download and disk space (allow 1.5 GB). Defender and OS settings stay unchanged. Retry the same button to refresh or resume definitions: verified binaries are retained even if the vendor's download is temporarily prevented. Linux needs a compatible x64 glibc system; installed distro ClamAV remains supported, and ARM needs a supported external engine.
+
+A version string alone is not protection: Guard only reports its signature engine ready after the official database loads and a harmless scan passes. Incomplete setup remains clearly limited monitoring; local hash/static checks are not broad malware detection. The portable engine currently uses the vendor command-line engine per file, which can be slower than an existing local ClamAV daemon; keep the OS's real-time protection active. CLI: `python -m guard engine-setup --yes`.
 
 ## Antivirus engines and threat intelligence
 
