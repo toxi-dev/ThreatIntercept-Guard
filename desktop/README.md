@@ -132,3 +132,11 @@ Account/email lookup is provided as an explicit handoff to the free official [Ha
 ## Background process observations
 
 Whole-device protection has a separate opt-in for lightweight process observation, also available via `monitor-background --confirm --observe-processes`. It snapshots up to 512 accessible processes at intervals of at least 30 seconds, checks at most one new or changed local executable up to 4 MiB per pass, and can query a ready local resident engine on a still smaller bounded file. Unknown and excluded processes are not claimed safe. No private command lines/memory, remote upload, process termination or automatic isolation. The file monitor and Defender remain independent. Metrics are real aggregate counts, not a coverage guarantee.
+
+## Automatic app update checks
+
+In Updates, the optional automatic app update check is off until enabled. While the GUI is open or detached background protection is running, Guard can fetch and verify the same official publisher-signed release manifest every six hours, including shortly after opening if a check is due. A local cross-process lock prevents duplicate requests; temporary failures retry with bounded backoff. Guard submits one native notification per newly verified available version where supported; the OS controls actual notification delivery. The visible status records the last check and distinguishes a failed or unavailable check from a verified result. Turning the option off stops future checks and suppresses results from an in-flight check.
+
+Nothing is downloaded or installed automatically. Only an in-memory result from a verified signed manifest may enter the existing user-consented update flow; a version-only notice saved in Guard's private local settings cannot authorize installation. The existing manual signed check remains available. No telemetry, passwords, paths, local device files or hashes are sent by the automatic check. No OS startup behavior, service, task or system security setting is changed.
+
+Guard also displays a local age indicator for the managed ClamAV daily definition file. File age is not proof of vendor signature freshness. Refresh definitions manually using **Set up / refresh Guard engine** with live protection stopped; automatic definition replacement is intentionally not attempted during active inspection.
