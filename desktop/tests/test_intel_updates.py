@@ -62,6 +62,10 @@ class UpdateTests(unittest.TestCase):
     def parse(self,data):return updates.decode_envelope(data,self.n,65537,release_config.ALLOWED_HOSTS,expected_platform='linux-x64')
     def test_signed_valid_signature(self):
         r=self.parse(self.sign(self.payload()));self.assertTrue(r['available']);self.assertEqual(r['version'],'0.3.6')
+    def test_windows_installer_manifest(self):
+        obj=self.payload();obj.update(platform="windows-x64",asset_url=release_config.PUBLISHER_RELEASE_ROOT+"v0.3.6/ThreatIntercept-Guard-0.3.6-Windows-x64-Setup.exe")
+        result=updates.decode_envelope(self.sign(obj),self.n,65537,release_config.ALLOWED_HOSTS,expected_platform="windows-x64")
+        self.assertTrue(result["available"]);self.assertTrue(result["artifact"]["name"].endswith("-Setup.exe"))
     def test_tampering_rejected(self):
         a=json.loads(self.sign(self.payload()));p=self.payload();p['size']=100; a['payload_b64']=base64.b64encode(json.dumps(p).encode()).decode()
         with self.assertRaises(ValueError):self.parse(json.dumps(a).encode())
