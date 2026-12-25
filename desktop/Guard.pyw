@@ -47,6 +47,9 @@ def self_test(report):
             assert background.snapshot().get("alerts",0)>=1,background.snapshot()
             assert detected.read_bytes()==payload
             root=tk.Tk();root.withdraw();app=gui.GuardApp(root);root.withdraw()
+            end=time.monotonic()+10
+            while app.monitor_session!=session and time.monotonic()<end:
+                root.update();time.sleep(.05)
             assert app.monitor_running and app.monitor_session==session
             assert any(x.get("path")==str(detected) for x in app.monitor_alerts)
             app.stop_monitor()

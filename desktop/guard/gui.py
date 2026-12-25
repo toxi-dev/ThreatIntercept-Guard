@@ -48,6 +48,7 @@ def rounded_png(size,radius,fill,stroke=None):
 
 class GuardApp:
     def __init__(self,root):
+        from .ui_poll import Poll
         self.root=root;root.title("ThreatIntercept Guard")
         # A smaller usable minimum; the page canvas handles shorter displays.
         width=max(860,min(1250,root.winfo_screenwidth()-80))
@@ -80,11 +81,13 @@ class GuardApp:
         self.progress_path=tk.StringVar(value="No active scan");self.counts=core.summary_counter();self.last_summary=None;self.findings={};self.selected_roots=[];self.log_limit=4000
         self.queue=queue.Queue(maxsize=256);self.cancel=threading.Event();self.worker=None;self.page=None;self.scan_running=False;self.update_running=False;self.closed=False;self.row_map={}
         self.nav={};self.release=None;self.install_request=None;self.staged_installer=None;self.update_status=tk.StringVar(value="Not checked yet");self.update_progress=tk.StringVar(value="");self.last_action=tk.StringVar(value="No recent update");self.engine_available=False;self.defender_available=False;self.defender_busy=False;self.defender_next=0.;self.update_kind=""
-        self.monitor_running=False;self.monitor_session=None;self.monitor_phase="off";self.monitor_next=0.;self.monitor_alert_poll=0.;self.monitor_roots=[];self.monitor_scope=tk.StringVar(value="device");self.monitor_policy=tk.StringVar(value="notify");self.monitor_review=tk.BooleanVar(value=False);self.monitor_native=tk.BooleanVar(value=True);self.monitor_processes=tk.BooleanVar(value=False);self.monitor_process_status=tk.StringVar(value="Background process observation off");self.monitor_status=tk.StringVar(value="Live protection off");self.monitor_detail=tk.StringVar(value="Whole-device scope selected. Turn on monitoring to begin.");self.monitor_notice=tk.StringVar(value="");self.monitor_alerts=monitor.read_alerts();self.monitor_events=0;self.monitor_health=None;self.monitor_started=0.
-        self.web_store=web.ListStore(Path.home()/".threatintercept-guard"/"web-domains.txt");self.web_proxy=None;self.web_busy=False;self.web_auto=tk.BooleanVar(value=False);self.web_next=0.;self.web_last_block=0;self.web_bell=0.;self.web_footer=tk.StringVar(value="Web DNS proxy off");self.web_status=tk.StringVar(value="Local DNS proxy off");self.web_ip=tk.StringVar();self.web_name=tk.StringVar()
+        self.monitor_running=True;self.monitor_session=None;self.monitor_phase="unknown";self.monitor_next=0.;self.monitor_alert_poll=0.;self.monitor_roots=[];self.monitor_scope=tk.StringVar(value="device");self.monitor_policy=tk.StringVar(value="notify");self.monitor_review=tk.BooleanVar(value=False);self.monitor_native=tk.BooleanVar(value=True);self.monitor_processes=tk.BooleanVar(value=False);self.monitor_process_status=tk.StringVar(value="Background process observation off");self.monitor_status=tk.StringVar(value="Checking background protection…");self.monitor_detail=tk.StringVar(value="Whole-device scope selected. Turn on monitoring to begin.");self.monitor_notice=tk.StringVar(value="");self.monitor_alerts=[];self.monitor_events=0;self.monitor_health=None;self.monitor_started=0.
+        self.web_loading=True;self.web_store=web.ListStore(Path.home()/".threatintercept-guard"/"web-domains.txt",load=False);self.web_proxy=None;self.web_busy=False;self.web_auto=tk.BooleanVar(value=False);self.web_next=0.;self.web_last_block=0;self.web_bell=0.;self.web_footer=tk.StringVar(value="Web DNS proxy off");self.web_status=tk.StringVar(value="Local DNS proxy off");self.web_ip=tk.StringVar();self.web_name=tk.StringVar()
+        self._monitor_poll=Poll();self._metadata_poll=Poll();self._feed_load=Poll();self._metadata_next=0.;self.cached_history_summary=None;self.cached_intel_text="Checking local indicators…";self._last_observation=time.monotonic()
+        self._feed_load.request(self.web_store.load_cached)
         self.auto_update=auto_update_page.Controller(self)
         self.create_shell()
-        self.refresh_background(force=True)
+        self.refresh_background()
         self.show("Overview")
         root.protocol("WM_DELETE_WINDOW",self.on_close)
         root.after(100,self.drain)
@@ -385,6 +388,7 @@ class GuardApp:
         else:self.web_status.set("Automatic refresh off.")
     def refresh_web_feed(self):
         if self.web_busy:return
+        if self.web_loading:self.web_status.set("Loading the existing warning list; try again shortly.");return
         self.web_busy=True;self.web_next=time.monotonic()+86400;self.web_status.set("Fetching and validating feed over HTTPS…")
         def run():
             try:result=f"Validated {self.web_store.update():,} domains."
@@ -393,6 +397,7 @@ class GuardApp:
         threading.Thread(target=run,daemon=True).start()
     def start_web(self):
         if self.web_proxy:return
+        if self.web_loading:self.web_status.set("Wait until the existing warning list has loaded.");return
         if not messagebox.askyesno("Start DNS proxy","Only DNS queries explicitly sent to this loopback proxy will be filtered. Allowed DNS requests go to the entered resolver using authenticated TLS, never plaintext. No system settings will change. Continue?"):return
         try:
             self.web_proxy=web.Proxy(web.Resolver(self.web_store,self.web_ip.get(),self.web_name.get()));self.web_last_block=0
@@ -404,24 +409,29 @@ class GuardApp:
             self.web_proxy.close();self.web_proxy=None
         self.web_status.set("Local DNS proxy off")
     def refresh_web_status(self):
-        if self.web_auto.get() and not self.web_busy and not self.update_running and not self.install_request and not self.staged_installer and time.monotonic()>=self.web_next:self.refresh_web_feed()
+        if self.web_auto.get() and not self.web_loading and not self.web_busy and not self.update_running and not self.install_request and not self.staged_installer and time.monotonic()>=self.web_next:self.refresh_web_feed()
         if self.web_proxy:
             r=self.web_proxy.resolver
-            self.web_footer.set(f"Web DNS: {r.blocked:,} blocked • "+("current list" if self.web_store.ready() else "LIST STALE"))
+            footer=f"Web DNS: {r.blocked:,} blocked • "+("current list" if self.web_store.ready() else "LIST STALE")
+            if self.web_footer.get()!=footer:self.web_footer.set(footer)
             if r.blocked>self.web_last_block:
                 self.web_last_block=r.blocked
                 if time.monotonic()-self.web_bell>10:
                     self.web_bell=time.monotonic()
                     try:self.root.bell()
                     except tk.TclError:pass
-        else:self.web_footer.set("Web DNS proxy off")
+        else:
+            if self.web_footer.get()!="Web DNS proxy off":self.web_footer.set("Web DNS proxy off")
         if self.page!="Web" or not hasattr(self,"web_label") or not self.web_label.winfo_exists():return
+        if self.web_loading:
+            if self.web_label.cget("text")!="Loading local warning list…":self.web_label.configure(text="Loading local warning list…")
+            return
         state=f"{len(self.web_store.domains):,} domains • "+("current list" if self.web_store.ready() else "missing or stale list; refresh required (last validated list retained)")
         if self.web_proxy:
             r=self.web_proxy.resolver
             state+=f" • {r.blocked:,} blocked / {r.forwarded:,} forwarded / {r.errors:,} errors"
             if not self.web_store.ready():state+=" • list stale: using last validated list"
-        self.web_label.configure(text=state)
+        if self.web_label.cget("text")!=state:self.web_label.configure(text=state)
     def page_overview(self):
         # A calm security overview. Every number and status comes from real
         # local inspection; there is no decorative/fabricated risk score.
@@ -441,14 +451,12 @@ class GuardApp:
         self.overview_shield.pack()
         self.overview_paint=None;self.overview_paint_state=None;self.refresh_overview()
         summary=self.last_summary
-        if not summary:
-            try:history=core.read_history();summary=history[-1] if history else None
-            except (OSError,ValueError):summary=None
+        if not summary:summary=self.cached_history_summary
         counts=self.counts if self.scan_running else summary["counts"] if summary else core.summary_counter()
         summary_panel=self.surface(self.body,padx=22,pady=16)
         title=self.frame(summary_panel);title.pack(fill="x",pady=(0,10))
         self.label(title,"Scan activity",14,TEXT,PANEL,True).pack(side="left")
-        self.label(title,"In progress" if self.scan_running else "Last recorded scan" if summary else "Not scanned yet",9,MUTED).pack(side="right")
+        self.overview_scan_label=self.label(title,"In progress" if self.scan_running else "Last recorded scan" if summary else "Not scanned yet",9,MUTED);self.overview_scan_label.pack(side="right")
         row=self.frame(summary_panel);row.pack(fill="x")
         self.overview_metrics=[]
         metrics=(("Files inspected",counts["files"],TEXT,"Files read"),("Detections",counts["detected"],TEXT,"Engine signals"),("Review / incomplete",counts["review"]+counts["incomplete"]+counts["errors"],TEXT,"Needs review"))
@@ -481,8 +489,7 @@ class GuardApp:
         self.overview_incidents=tk.StringVar(value=f"{len(self.monitor_alerts):,} retained monitoring alerts")
         module("Threats & quarantine",self.overview_incidents,"Review evidence and isolated files before taking action.","Review","Monitor","Quarantine")
         module("Web protection",self.web_footer,"Local DNS filtering and optional browser extension.","Web tools","Web","Web")
-        try:rows=intel.sources();total=sum(i['count'] for i in rows);feed=f"{len(rows)} local sources · {total:,} SHA-256 indicators"
-        except Exception:feed="Local indicators unavailable"
+        feed=self.cached_intel_text
         self.overview_feed=tk.StringVar(value=feed)
         module("Threat intelligence",self.overview_feed,"Manage verified definitions and reviewed local hashes.","Updates","Updates","Updates")
         self.overview_process=tk.StringVar(value=self.monitor_process_status.get())
@@ -510,7 +517,8 @@ class GuardApp:
             color=AMBER
         elif self.monitor_running:title="Protection is starting or interrupted";detail=status;color=AMBER
         else:title="Live protection is off";detail="Run an on-demand scan or turn on continuous monitoring of accessible local volumes.";color=AMBER
-        self.overview_head.configure(text=title,fg=color);self.overview_sub.configure(text=detail)
+        if self.overview_head.cget("text")!=title or self.overview_head.cget("fg")!=color:self.overview_head.configure(text=title,fg=color)
+        if self.overview_sub.cget("text")!=detail:self.overview_sub.configure(text=detail)
         c=self.overview_shield
         if self.overview_paint!=color or self.overview_paint_state!=(ready,self.scan_running):
             self.overview_paint=color;self.overview_paint_state=(ready,self.scan_running);c.delete("all");c.create_oval(2,2,114,114,outline="#394453",width=1);c.create_oval(13,13,103,103,outline="#475466",width=1);c.create_arc(2,2,114,114,start=86,extent=118,style="arc",outline=color,width=2)
@@ -518,10 +526,22 @@ class GuardApp:
             if ready:c.create_line(44,57,54,67,73,46,fill=color,width=4,capstyle="round",joinstyle="round")
             elif self.scan_running:c.create_oval(48,48,68,68,outline=color,width=3);c.create_line(65,65,75,75,fill=color,width=3)
             else:c.create_line(58,42,58,62,fill=color,width=4,capstyle="round");c.create_oval(56,70,60,74,fill=color,outline=color)
-        if hasattr(self,"overview_incidents"):self.overview_incidents.set(f"{len(self.monitor_alerts):,} retained monitoring alerts")
-        if self.scan_running and hasattr(self,"overview_metrics"):
-            for widget,num in zip(self.overview_metrics,(self.counts["files"],self.counts["detected"],self.counts["review"]+self.counts["incomplete"]+self.counts["errors"])):
-                if widget.winfo_exists():widget.configure(text=f"{num:,}")
+        if hasattr(self,"overview_incidents"):
+            incidents=f"{len(self.monitor_alerts):,} retained monitoring alerts"
+            if self.overview_incidents.get()!=incidents:self.overview_incidents.set(incidents)
+        summary=self.last_summary or self.cached_history_summary
+        counts=self.counts if self.scan_running else summary.get("counts",{}) if summary else {}
+        if hasattr(self,"overview_metrics"):
+            for widget,num in zip(self.overview_metrics,("files","detected","review")):
+                if not widget.winfo_exists():continue
+                value=counts.get(num,0)
+                if num=="review":value+=counts.get("incomplete",0)+counts.get("errors",0)
+                shown=f"{value:,}" if counts else "—"
+                if widget.cget("text")!=shown:widget.configure(text=shown)
+        if hasattr(self,"overview_feed") and self.overview_feed.get()!=self.cached_intel_text:self.overview_feed.set(self.cached_intel_text)
+        if hasattr(self,"overview_scan_label") and self.overview_scan_label.winfo_exists():
+            label="In progress" if self.scan_running else "Last recorded scan" if summary else "Not scanned yet"
+            if self.overview_scan_label.cget("text")!=label:self.overview_scan_label.configure(text=label)
     def page_monitor(self):
         c=self.card("Continuous protection","Control Guard’s local-device monitoring and review detection coverage.")
         tk.Label(c,textvariable=self.monitor_status,bg=PANEL,fg=TEXT if self.monitor_running else MUTED,font=(FONT[0],14,"bold"),anchor="w").pack(fill="x",pady=(8,4))
@@ -611,10 +631,34 @@ class GuardApp:
         self.refresh_background(force=True)
         if requested:self.monitor_status.set("Stopping background protection…")
     def refresh_background(self,force=False):
+        def setvar(variable,value):
+            if variable.get()!=value:variable.set(value)
         now=time.monotonic()
-        if not force and now<self.monitor_next:return
-        self.monitor_next=now+1.0
-        data=background.snapshot();was_active=self.monitor_running
+        if force:
+            # Explicit start/stop/install decisions need current authoritative state.
+            self._monitor_poll.invalidate()
+            data=background.snapshot();records=monitor.read_alerts()
+            self._last_observation=now;self.monitor_next=now+1
+        else:
+            result=self._monitor_poll.take()
+            if now>=self.monitor_next:
+                events=self.monitor_events;session=self.monitor_session;read_due=now>=self.monitor_alert_poll
+                def collect():
+                    row=background.snapshot()
+                    alerts=monitor.read_alerts() if read_due or row.get("alerts",0)!=events or row.get("session")!=session else None
+                    return row,alerts
+                if self._monitor_poll.request(collect):self.monitor_next=now+1
+            if result is None:
+                if now-self._last_observation>15 and self.monitor_phase!="unknown":
+                    self.monitor_running=True;self.monitor_phase="unknown";self.monitor_health=None
+                    setvar(self.monitor_status,"Background status read delayed")
+                    setvar(self.monitor_detail,"Waiting for verified worker status; coverage is unknown.")
+                return
+            ok,value,finished=result
+            if not ok or now-finished>15:data={"active":True,"phase":"unknown","notice":"Background status read failed or was delayed."};records=None
+            else:data,records=value
+            self._last_observation=finished
+        was_active=self.monitor_running
         session=data.get("session");new_session=session is not None and session!=self.monitor_session
         self.monitor_running=bool(data.get("active"));self.monitor_phase=data.get("phase","off")
         if new_session:
@@ -631,48 +675,47 @@ class GuardApp:
         self.monitor_health=data.get("health") if phase=="running" else None
         if phase=="running":
             title=("Device protection active · " if self.monitor_scope.get()=="device" else "Folder protection active · ") if version else "Limited monitoring · "
-            self.monitor_status.set(title+engine)
+            setvar(self.monitor_status,title+engine)
             h=self.monitor_health
-            if h is None:self.monitor_detail.set("Background worker is checking existing and changed files.")
+            if h is None:setvar(self.monitor_detail,"Background worker is checking existing and changed files.")
             elif now-h["time"]>=120:
-                self.monitor_status.set("Background coverage status stale")
-                self.monitor_detail.set("Worker heartbeat is alive, but inspection progress is over two minutes old. Coverage is unknown.")
+                setvar(self.monitor_status,"Background coverage status stale")
+                setvar(self.monitor_detail,"Worker heartbeat is alive, but inspection progress is over two minutes old. Coverage is unknown.")
                 self.monitor_health=None
-            elif h.get("scope")=="device":self.monitor_detail.set(f"{h['volumes']} local volume(s) · {h['sweeps']:,} completed sweep(s) · {h['visited']:,} entries this sweep · {h['scanned']:,} files inspected · {h['alerts']} alerts · {h['errors']} errors · {h['skipped']} skipped. {h['warning']}")
-            else:self.monitor_detail.set(f"{h['tracked']:,} tracked · {h['scanned']:,} scanned · {h['pending']:,} awaiting inspection · {h['alerts']} alerts · {h['errors']} errors · {h['skipped']} skipped"+(f" · {h['warning']}" if h['warning'] else ""))
+            elif h.get("scope")=="device":setvar(self.monitor_detail,f"{h['volumes']} local volume(s) · {h['sweeps']:,} completed sweep(s) · {h['visited']:,} entries this sweep · {h['scanned']:,} files inspected · {h['alerts']} alerts · {h['errors']} errors · {h['skipped']} skipped. {h['warning']}")
+            else:setvar(self.monitor_detail,f"{h['tracked']:,} tracked · {h['scanned']:,} scanned · {h['pending']:,} awaiting inspection · {h['alerts']} alerts · {h['errors']} errors · {h['skipped']} skipped"+(f" · {h['warning']}" if h['warning'] else ""))
         elif phase=="starting":
-            self.monitor_status.set("Starting background protection…");self.monitor_detail.set("Waiting for the separate worker and engine.")
+            setvar(self.monitor_status,"Starting background protection…");setvar(self.monitor_detail,"Waiting for the separate worker and engine.")
         elif phase=="stopping":
-            self.monitor_status.set("Stopping background protection…");self.monitor_detail.set("Waiting for the worker to finish its current safe operation and exit.")
+            setvar(self.monitor_status,"Stopping background protection…");setvar(self.monitor_detail,"Waiting for the worker to finish its current safe operation and exit.")
         elif phase=="unknown":
-            self.monitor_status.set("Background worker status unverified");self.monitor_detail.set("Protection coverage is unknown; no safety claim. Retry stopping or reopen Guard.")
+            setvar(self.monitor_status,"Background worker status unverified");setvar(self.monitor_detail,"Protection coverage is unknown; no safety claim. Retry stopping or reopen Guard.")
         elif phase=="failed":
-            self.monitor_status.set("Live protection off · worker stopped");self.monitor_detail.set("Background protection stopped or could not start. Turn it on again after reviewing the notice.")
+            setvar(self.monitor_status,"Live protection off · worker stopped");setvar(self.monitor_detail,"Background protection stopped or could not start. Turn it on again after reviewing the notice.")
         else:
-            self.monitor_status.set("Live protection off")
-            if session:self.monitor_detail.set("Background worker is stopped. Turn on protection to resume.")
+            setvar(self.monitor_status,"Live protection off")
+            if session:setvar(self.monitor_detail,"Background worker is stopped. Turn on protection to resume.")
         ph=data.get("process_health")
         if self.monitor_running and data.get("process_observation_authorized") is True and phase=="running":
-            if not ph:self.monitor_process_status.set("Process observation starting · awaiting first sample")
-            elif time.time()-ph["sample_time"]>150 or time.time()-ph["sample_time"]<-5:self.monitor_process_status.set("Process observation status stale · coverage unknown")
-            else:self.monitor_process_status.set(f"{ph['observed']} processes observed · {ph['inspected']} local images inspected · {ph['queued']} queued · {ph['alerts']} findings · {ph['errors']} errors"+(" · "+ph["warning"] if ph.get("warning") else ""))
-        elif self.monitor_running and data.get("process_observation_authorized") is True:self.monitor_process_status.set("Process observation not confirmed active")
-        else:self.monitor_process_status.set("Background process observation off")
+            if not ph:setvar(self.monitor_process_status,"Process observation starting · awaiting first sample")
+            elif time.time()-ph["sample_time"]>150 or time.time()-ph["sample_time"]<-5:setvar(self.monitor_process_status,"Process observation status stale · coverage unknown")
+            else:setvar(self.monitor_process_status,f"{ph['observed']} processes observed · {ph['inspected']} local images inspected · {ph['queued']} queued · {ph['alerts']} findings · {ph['errors']} errors"+(" · "+ph["warning"] if ph.get("warning") else ""))
+        elif self.monitor_running and data.get("process_observation_authorized") is True:setvar(self.monitor_process_status,"Process observation not confirmed active")
+        else:setvar(self.monitor_process_status,"Background process observation off")
         if hasattr(self,"overview_process"):
-            self.overview_process.set(self.monitor_process_status.get())
+            setvar(self.overview_process,self.monitor_process_status.get())
         notice=data.get("notice","")
         if self.monitor_running and data.get("version") and data["version"]!=__version__:
             notice="An earlier Guard version is still monitoring. Stop it and enable protection with this version."
-        if notice:self.monitor_notice.set(notice)
-        elif new_session:self.monitor_notice.set("")
-        if new_session or data.get("alerts",0)!=self.monitor_events or now>=self.monitor_alert_poll:
+        if notice:setvar(self.monitor_notice,notice)
+        elif new_session:setvar(self.monitor_notice,"")
+        if records is not None:
             self.monitor_events=data.get("alerts",0);self.monitor_alert_poll=now+5
-            records=monitor.read_alerts()
             latest=data.get("last_alert")
             if isinstance(latest,dict) and latest.get("status") in ("review","detected") and latest not in records:records=(records+[latest])[-monitor.MAX_ALERTS:]
             if records and records!=self.monitor_alerts:
                 self.monitor_alerts=records;self.refresh_monitor_alerts()
-            if self.monitor_events and self.monitor_running:self.state.set(f"{self.monitor_events} MONITOR ALERT(S)")
+            if self.monitor_events and self.monitor_running:setvar(self.state,f"{self.monitor_events} MONITOR ALERT(S)")
         # Rebuild control availability only upon transitions, preserving alert selection.
         if (was_active!=self.monitor_running or new_session) and self.page in ("Monitor","Overview"):self.show(self.page)
         if was_active and not self.monitor_running and self.install_request:self.start_windows_download()
@@ -1100,7 +1143,21 @@ class GuardApp:
                 if action in ("Signature update","Malware engine setup"):self.probe_engine()
                 if action=="Defender definition update":self.refresh_defender_status()
         if self.scan_running:self.stats_update()
-        self.refresh_background();self.refresh_overview();self.refresh_web_status();self.auto_update.tick()
+        self.refresh_background()
+        now=time.monotonic()
+        feed=self._feed_load.take()
+        if feed is not None:self.web_loading=False
+        meta=self._metadata_poll.take()
+        if meta is not None:
+            if meta[0]:self.cached_history_summary,self.cached_intel_text=meta[1]
+            else:self.cached_intel_text="Local indicators unavailable"
+        if now>=self._metadata_next:
+            def metadata():
+                history=core.read_history()
+                rows=intel.sources();total=sum(i["count"] for i in rows)
+                return (history[-1] if history else None,f"{len(rows)} local sources · {total:,} SHA-256 indicators")
+            if self._metadata_poll.request(metadata):self._metadata_next=now+30
+        self.refresh_overview();self.refresh_web_status();self.auto_update.tick()
         if os.name=="nt" and time.monotonic()>=self.defender_next:self.refresh_defender_status()
         if not self.closed:self.root.after(20 if not self.queue.empty() else 100,self.drain)
     def close_ui(self):

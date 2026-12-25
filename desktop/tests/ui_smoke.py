@@ -19,7 +19,29 @@ def exercise():
             root.report_callback_exception=lambda t,v,tb:errors.append(str(v))
             app=GuardApp(root)
             root.geometry("1250x830+0+0");root.update_idletasks();root.update()
+            end=time.monotonic()+10
+            while (app.monitor_phase=="unknown" or app.web_loading or not app.auto_update.ready) and time.monotonic()<end:
+                root.update();time.sleep(.02)
             assert app.overview_head.cget("text")=="Live protection is off"
+            import threading
+            real_snapshot=background.snapshot
+            entered=threading.Event();release=threading.Event()
+            def slow_snapshot():
+                entered.set();release.wait(3)
+                return real_snapshot()
+            try:
+                with patch.object(background,"snapshot",side_effect=slow_snapshot):
+                    app._monitor_poll.invalidate();app.monitor_next=0
+                    app.refresh_background()
+                    assert entered.wait(1)
+                    ticks=[]
+                    root.after(10,lambda:ticks.append(True))
+                    end=time.monotonic()+.5
+                    while not ticks and time.monotonic()<end:
+                        root.update();time.sleep(.01)
+                    assert ticks,"Tk event loop blocked by background status I/O"
+            finally:release.set()
+            app._monitor_poll.invalidate();app.refresh_background(force=True)
             assert app.overview_metrics[0].cget("text")=="—"
             assert len(app.nav)==14
             assert app.overview_shield.winfo_ismapped()
@@ -187,6 +209,9 @@ def exercise():
             # is spawned, status and persistent alert history are attached.
             root=tk.Tk();root.report_callback_exception=lambda t,v,tb:errors.append(str(v));app=GuardApp(root)
             root.update()
+            end=time.monotonic()+10
+            while app.monitor_session!=session and time.monotonic()<end:
+                root.update();time.sleep(.05)
             assert app.monitor_running and app.monitor_session==session,background.snapshot()
             assert any(r.get("path")==str(fixture) for r in app.monitor_alerts)
             assert background.snapshot()["session"]==session

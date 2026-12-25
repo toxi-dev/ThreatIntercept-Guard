@@ -1,5 +1,5 @@
 """Opt-in loopback DNS filtering; TLS to the user's existing authenticated resolver."""
-import ipaddress, urllib.parse, unicodedata, re, socket, socketserver, ssl, struct, threading, time, urllib.request, os, tempfile
+import functools, ipaddress, urllib.parse, unicodedata, re, socket, socketserver, ssl, struct, threading, time, urllib.request, os, tempfile
 from pathlib import Path
 FEED="https://hole.cert.pl/domains/v2/domains.txt"
 RELEASE="https://github.com/toxi-dev/ThreatIntercept-Guard/releases/tag/browser-v0.1.0"
@@ -10,6 +10,7 @@ LABEL=re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 PSL=Path(__file__).parent/"assets/public_suffix_list.dat"
 def ascii_host(s):
     return s.rstrip(".").encode("idna").decode("ascii").lower()
+@functools.lru_cache(maxsize=1)
 def suffixes():
     exact,wild,exception=set(),set(),set()
     for line in PSL.read_text(encoding="utf-8").splitlines():
@@ -17,7 +18,7 @@ def suffixes():
         if line.startswith("*."):wild.add(ascii_host(line[2:]))
         elif line.startswith("!"):exception.add(ascii_host(line[1:]))
         else:exact.add(ascii_host(line))
-    return exact,wild,exception
+    return frozenset(exact),frozenset(wild),frozenset(exception)
 def parse_feed(raw,minimum=1000):
     if len(raw)>MAX_BYTES:raise ValueError("Feed too large")
     exact,wild,exception=suffixes()
@@ -27,7 +28,7 @@ def parse_feed(raw,minimum=1000):
         if not line or line.startswith("#"):continue
         total+=1
         try:
-            h=ascii_host(line);parts=h.split(".")
+            h=line.rstrip(".").lower() if line.isascii() else ascii_host(line);parts=h.split(".")
             if len(h)>253 or len(parts)<2 or not parts[-1][0].isalpha() or not all(LABEL.fullmatch(p) for p in parts):raise ValueError()
             if parts[-1] in {"invalid","localhost","local","test","example","onion","arpa"} or h in {"example.com","example.org","example.net"} or (h not in exception and (h in exact or ".".join(parts[1:]) in wild)):raise ValueError()
             out.add(h)
@@ -36,8 +37,10 @@ def parse_feed(raw,minimum=1000):
     if len(out)<minimum or bad>max(3,total*.01):raise ValueError("Feed validation failed; previous list retained")
     return frozenset(out)
 class ListStore:
-    def __init__(self,path):
+    def __init__(self,path,load=True):
         self.path=Path(path);self.domains=frozenset();self.loaded=0
+        if load:self.load_cached()
+    def load_cached(self):
         if self.path.is_file():
             try:
                 with self.path.open("rb") as f:self.domains=parse_feed(f.read(MAX_BYTES+1))
