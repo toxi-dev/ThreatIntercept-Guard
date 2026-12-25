@@ -87,10 +87,12 @@ def exercise():
             low,high=app.canvas.yview()
             region=list(map(float,app.canvas.tk.splitlist(app.canvas.cget("scrollregion"))))
             measured=max(app.canvas.winfo_height(),app.body.winfo_reqheight())
-            diag=(low,high,region,measured,app.canvas.winfo_height(),app.body.winfo_height())
+            bbox=app.canvas.bbox(app.body_window)
+            diag=(low,high,region,measured,app.canvas.winfo_height(),app.body.winfo_height(),bbox)
             assert low<=.001,("new page not at top",diag)
             assert abs((region[3]-region[1])-measured)<=2,("scrollregion does not enclose measured page",diag)
             assert app.body.winfo_height()>=app.body.winfo_reqheight(),("clipped page content",diag)
+            assert bbox and bbox[3]-bbox[1]>=app.body.winfo_reqheight(),("canvas item clips natural content",diag)
             if measured>app.canvas.winfo_height()+2:
                 assert high<1,("overflow not scrollable",diag)
             else:

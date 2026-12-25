@@ -151,9 +151,14 @@ class GuardApp:
         self.root.bind_all("<FocusIn>",self.reveal_focus,add="+")
     def layout_nav(self,_event=None):
         width=max(1,self.nav_canvas.winfo_width());height=max(1,self.nav_canvas.winfo_height())
-        required=max(height,self.nav_content.winfo_reqheight())
-        self.nav_canvas.itemconfigure(self.nav_window,width=width,height=required)
+        # The menu uses the same natural-height technique; requested row
+        # height changes at high DPI must not be hidden by a forced frame.
+        old=self.nav_canvas.yview()
+        self.nav_canvas.itemconfigure(self.nav_window,width=width,height=0)
+        bbox=self.nav_canvas.bbox(self.nav_window)
+        required=max(height,self.nav_content.winfo_reqheight(),bbox[3]-bbox[1] if bbox else 0)
         self.nav_canvas.configure(scrollregion=(0,0,width,required))
+        if old[0]>0 and old[1]>=.999:self.nav_canvas.yview_moveto(1)
     def nav_hover(self,title,entered):
         if self.page!=title:
             self.nav[title].configure(bg=PANEL2 if entered else SIDEBAR)
@@ -205,10 +210,17 @@ class GuardApp:
                             if configured!=cap:widget.configure(wraplength=cap)
                 except (ValueError,tk.TclError):pass
             for child in widget.winfo_children():wrap(child)
+        # Request only the viewport width; height=0 lets Tk size the
+        # embedded frame from its children. Forcing a stale requested
+        # height prevented a later <Configure> from firing when text wrapped.
+        # With natural height, the frame's geometry change schedules another
+        # layout pass automatically.
+        self.canvas.itemconfigure(self.body_window,width=width,height=0)
         wrap(self.body)
-        reqh=self.body.winfo_reqheight()
-        self.canvas.itemconfigure(self.body_window,width=width,height=max(height,reqh))
-        self.canvas.configure(scrollregion=(0,0,width,max(height,reqh)))
+        bbox=self.canvas.bbox(self.body_window)
+        content_height=(bbox[3]-bbox[1]) if bbox else 0
+        extent=max(height,content_height,self.body.winfo_reqheight())
+        self.canvas.configure(scrollregion=(0,0,width,extent))
         if self._page_reset or at_top:
             self.canvas.yview_moveto(0)
             self._page_reset=False
