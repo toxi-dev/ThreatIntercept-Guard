@@ -52,6 +52,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $download = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
           $compilerDir = Join-Path $env:RUNNER_TEMP 'guard-innosetup-6.7.4'
+          if (Test-Path -LiteralPath $compilerDir) { throw 'Compiler installation directory already exists' }
           Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $download
           $actual = (Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actual -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') { throw 'Official Inno Setup download digest mismatch' }
@@ -59,7 +60,14 @@ jobs:
           if ($process.ExitCode -ne 0) { throw 'Pinned Inno Setup installation failed' }
           $iscc = Join-Path $compilerDir 'ISCC.exe'
           if (-not (Test-Path -LiteralPath $iscc)) { throw 'Official compiler missing' }
-          if ((Get-Item -LiteralPath $iscc).VersionInfo.FileVersion -notmatch '^6\.7\.4(\.|$)') { throw 'Unexpected Inno Setup compiler version' }
+          $metadata = (Get-Item -LiteralPath $iscc).VersionInfo
+          Write-Host "Compiler file version: $($metadata.FileVersion); product version: $($metadata.ProductVersion)"
+          # Installer bytes are pinned above and installed to a new unique directory.
+          # Some Inno Setup builds report a decorated display version; verify the numeric
+          # compiled version or the product's exact semantic version boundary.
+          if (-not (($metadata.FileMajorPart -eq 6 -and $metadata.FileMinorPart -eq 7 -and $metadata.FileBuildPart -eq 4) -or ($metadata.ProductVersion -match '(?<![0-9])6[.]7[.]4(?![0-9])') -or ($metadata.FileVersion -match '(?<![0-9])6[.]7[.]4(?![0-9])'))) {
+            throw 'Unexpected Inno Setup compiler version metadata'
+          }
           "GUARD_ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Build offline EXE installer and verify native install, launch and uninstall
         run: |
