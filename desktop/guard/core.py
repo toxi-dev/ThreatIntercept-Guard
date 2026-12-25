@@ -668,9 +668,9 @@ def defender_status_text(status):
     return text+(". Defender reports active real-time protection; Guard can run alongside independently."
                  if active else ". Active real-time protection not confirmed; verify in Windows Security. Guard does not replace Defender.")
 def interpret_defender(code):
-    if code==0:return "completed â€” Defender returned 0; this is not a per-file clean verdict"
-    if code==2:return "review â€” detection, action-required or scan error; consult Defender output"
-    return "incomplete â€” Defender error or unsupported permission/configuration"
+    if code==0:return "completed — Defender returned 0; this is not a per-file clean verdict"
+    if code==2:return "review — detection, action-required or scan error; consult Defender output"
+    return "incomplete — Defender error or unsupported permission/configuration"
 def defender_custom_scan(path):
     if os.name!="nt":raise ValueError("Microsoft Defender is Windows-only")
     if not elevated():raise PermissionError("Microsoft documents that MpCmdRun requires an elevated Command Prompt. Reopen Guard manually as administrator for this explicit scan; Guard will not elevate itself.")
