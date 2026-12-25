@@ -1,10 +1,16 @@
 name: Guard Linux x64 visual qualification and packaging
 on:
   workflow_dispatch:
+    inputs:
+      definitions_only:
+        type: boolean
+        default: false
+        description: Test actual initial official signature download only
 permissions:
   contents: read
 jobs:
   linux:
+    if: ${{ !inputs.definitions_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -20,3 +26,28 @@ jobs:
           path: desktop/release-output/*
           if-no-files-found: error
           compression-level: 0
+
+  freshclam:
+    if: ${{ inputs.definitions_only }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install exact local engine and initialize signed vendor definitions in temporary home
+        working-directory: desktop
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import tempfile,threading,os
+          from guard import core,managed_engine
+          with tempfile.TemporaryDirectory(prefix="guard-full-definition-qa-") as tmp:
+              core.STATE=Path(tmp)/"state"
+              assert not core.elevated()
+              result=managed_engine.setup(threading.Event(),lambda progress: print(progress,flush=True))
+              print(result,flush=True)
+              assert managed_engine.defs_available()
+              assert managed_engine.engine() is not None
+              print("PASS: verified official vendor engine, real signed definition initialization and harmless readiness scan; no personal/system data scanned.")
+          PY
