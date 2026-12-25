@@ -26,7 +26,7 @@ final class GuardUi {
     }
     static GradientDrawable hero(Context c){
         GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff2a1c24,0xff202129,0xff191c22});
-        g.setCornerRadius(dp(c,22));g.setStroke(dp(c,1),0xff50323e);return g;
+        g.setCornerRadius(dp(c,26));return g;
     }
     static RippleDrawable ripple(Context c,int base,int border,int radius){
         return new RippleDrawable(ColorStateList.valueOf(0x24ffffff),surface(c,base,radius,border),surface(c,0xffffffff,radius,0));
@@ -40,12 +40,12 @@ final class GuardUi {
         Button b=new Button(c);b.setText(title);b.setAllCaps(false);b.setTextSize(15);b.setTypeface(Typeface.create("sans-serif-medium",0));b.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{0xff9297a1,WHITE}));
         b.setPadding(dp(c,13),dp(c,11),dp(c,13),dp(c,11));b.setMinHeight(dp(c,50));b.setMinimumHeight(dp(c,50));b.setGravity(Gravity.CENTER);b.setElevation(0f);b.setStateListAnimator(null);
         StateListDrawable backgrounds=new StateListDrawable();
-        backgrounds.addState(new int[]{-android.R.attr.state_enabled},surface(c,0xff262931,13,BORDER));
-        backgrounds.addState(new int[]{},ripple(c,primary?0xffc32943:0xff252931,primary?0xffdc4f64:BORDER,13));
+        backgrounds.addState(new int[]{-android.R.attr.state_enabled},surface(c,0xff262931,22,0));
+        backgrounds.addState(new int[]{},ripple(c,primary?0xffc32943:0xff252931,primary?0xffd74c63:0,22));
         b.setBackground(backgrounds);b.setOnClickListener(v->action.run());return b;
     }
     static LinearLayout card(Context c,LinearLayout parent,String title){
-        LinearLayout l=column(c);l.setPadding(dp(c,16),dp(c,15),dp(c,16),dp(c,16));l.setBackground(surface(c,CARD,18,BORDER));
+        LinearLayout l=column(c);l.setPadding(dp(c,16),dp(c,15),dp(c,16),dp(c,16));l.setBackground(surface(c,CARD,22,0));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(c,12);parent.addView(l,p);
         TextView h=label(c,title,18,WHITE,true);h.setPadding(0,0,0,dp(c,8));if(android.os.Build.VERSION.SDK_INT>=28)h.setAccessibilityHeading(true);l.addView(h);return l;
     }

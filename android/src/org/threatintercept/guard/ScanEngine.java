@@ -30,6 +30,12 @@ public final class ScanEngine {
         if(result.isEmpty())throw new IOException("No SHA-256 definitions");
         return result;
     }
+    /** Local user reports are review-only. They never hide stronger independent evidence. */
+    static Result reviewed(Result r,Set<String> localMalicious){
+        if(r.status.equals("NO MATCH")&&localMalicious.contains(r.sha256)&&ReviewedIntel.eligible(r.sha256))
+            return new Result(r.bytes,r.sha256,r.type,"LOCAL REVIEW","Exact SHA-256 matches a locally reviewed report. User-reported, not independently verified. Review only; no automatic removal.");
+        return r;
+    }
     private static String hex(byte[] b){char[] h="0123456789abcdef".toCharArray(),out=new char[b.length*2];for(int i=0;i<b.length;i++){out[i*2]=h[(b[i]&255)>>>4];out[i*2+1]=h[b[i]&15];}return new String(out);}
     private static String type(byte[] b,int n){
         if(n>=4 && b[0]==0x7f && b[1]=='E' && b[2]=='L' && b[3]=='F')return "ELF executable";
