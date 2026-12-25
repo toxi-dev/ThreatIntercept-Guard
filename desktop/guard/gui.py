@@ -622,7 +622,10 @@ class GuardApp:
                         self.release=data;self.update_status.set(f"Version {data['version']} available · Publisher signature verified" if data['available'] else f"Version {data['version']} · Up to date (signature verified)")
                     else:self.update_status.set(str(data));self.release=None
                 elif action=="App update download":
-                    if ok:self.update_progress.set("Verified download complete");messagebox.showinfo(action,f"Downloaded and verified:\n{data}\n\nClose Guard, extract the package and launch the new version. Existing installation has not been changed.")
+                    if ok:
+                        self.update_progress.set("Verified download complete")
+                        install="Close Guard, then run the verified Setup EXE to install the new version." if str(data).lower().endswith(".exe") else "Close Guard, extract the package and launch the new version."
+                        messagebox.showinfo(action,f"Downloaded and verified:\n{data}\n\n{install} Existing installation has not been changed.")
                     else:self.update_progress.set("Download incomplete — no verified package saved");messagebox.showwarning(action,str(data))
                 elif ok:
                     if action=="Defender custom scan":

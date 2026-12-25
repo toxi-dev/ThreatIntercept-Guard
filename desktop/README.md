@@ -6,8 +6,9 @@ A fully open-source, local-first endpoint scanner for Windows and Linux. Guard r
 
 ## Run
 
-- **Windows x64 standalone:** extract the entire release archive and double-click `ThreatInterceptGuard.exe`; the `CLI` subfolder contains the terminal app. The standalone runtime is bundled; no Python or administrator privileges needed for basic scans. Unsigned Windows packages may display an unknown-publisher warning. Verify the signed official release manifest and package SHA-256 before use. Do not disable your existing antivirus.
-- **Linux x64 standalone:** extract the entire release archive and run `./Launch\ Guard.sh` or `App/ThreatInterceptGuard`. The native package is built on Debian 13/glibc 2.41. A working X11/XWayland environment is required. Older glibc distributions and ARM should use the portable source package instead. Native CLI: `CLI/ThreatInterceptGuardCLI`.
+- **Windows x64 installer (recommended):** download and run the verified `ThreatIntercept-Guard-0.3.5-Windows-x64-Setup.exe`. The current-user installation adds Guard to the Start menu and Windows installed apps. Uninstall preserves your Guard settings and quarantine. No Windows Authenticode signature is claimed. Verify the publisher-signed manifest and SHA-256; keep Defender enabled.
+- **Windows x64 standalone (optional):** extract the entire release archive and double-click `ThreatInterceptGuard.exe`; the `CLI` subfolder contains the terminal app. The standalone runtime is bundled; no Python or administrator privileges needed for basic scans. Unsigned Windows packages may display an unknown-publisher warning. Verify the signed official release manifest and package SHA-256 before use. Do not disable your existing antivirus.
+- **Linux x64 standalone:** extract the entire release archive and run `./ThreatInterceptGuard`. The native package is built on Ubuntu 24.04/glibc 2.39. A working X11/XWayland environment is required. Older glibc distributions and ARM should use the portable source package instead. Native CLI: `CLI/ThreatInterceptGuardCLI`.
 - **Linux portable source:** extract and run `./launch-guard.sh`; requires Python >=3.10 and Tk (`python3-tk` on Debian/Ubuntu). `./install-linux.sh` adds a per-user app-menu entry without root privileges. Windows source users can run `Launch Guard.cmd` with Python and Tk installed.
 - **Any supported Python platform:** `python -m guard --version` or `python -m guard gui`.
 
@@ -42,9 +43,9 @@ Native notifications are requested using a fixed-text Windows native notificatio
 
 ## Application updates
 
-Updates page contacts the official `toxi-dev/ThreatIntercept-Guard` GitHub release channel only when you click Check for updates. Guard pins the publisher's RSA-3072 public key (DER SHA-256 `9a774eb3401966e5ceab3dbd112dae2b893539da175466e01b968d69e6a889cf`). It verifies SHA-256/PKCS#1 v1.5 signatures of exact UTF-8 manifest payload bytes, strict schema, expected platform, monotonic version/code, exact official GitHub asset URL and signed size/digest. Downloads are streamed to a unique temporary file, verified again on disk, then published without overwriting existing files. The app does not execute or silently install an update. After download, close Guard, extract the new package into a new directory, and start it. The manifest channel must actually be published by the maintainer; missing/unavailable/invalid responses are shown as errors, not as “up to date.”
+Updates page contacts the official `toxi-dev/ThreatIntercept-Guard` GitHub release channel only when you click Check for updates. Guard pins the publisher's RSA-3072 public key (DER SHA-256 `9a774eb3401966e5ceab3dbd112dae2b893539da175466e01b968d69e6a889cf`). It verifies SHA-256/PKCS#1 v1.5 signatures of exact UTF-8 manifest payload bytes, strict schema, expected platform, monotonic version/code, exact official GitHub asset URL and signed size/digest. Downloads are streamed to a unique temporary file, verified again on disk, then published without overwriting existing files. The app does not execute or silently install an update. After download, close Guard. For Windows, run the verified Setup EXE; for Linux or the optional portable ZIP, extract the new package to a new directory and start it. The manifest channel must actually be published by the maintainer; missing/unavailable/invalid responses are shown as errors, not as “up to date.”
 
-Linux x64 official binary release assumes glibc 2.41 or newer until older systems are qualified. Portable/ARM users should select the corresponding source package manually.
+Linux x64 official binary release assumes glibc 2.39 or newer until older systems are qualified. Portable/ARM users should select the corresponding source package manually.
 
 ## CLI examples
 
