@@ -1,8 +1,10 @@
 from __future__ import annotations
 import argparse, json, os, sys, threading
 from pathlib import Path
-from . import core, intel, monitor, updates, release_config, __version__
+from . import core, intel, monitor, background, updates, release_config, __version__
 def main(argv=None):
+    raw=sys.argv[1:] if argv is None else argv
+    if len(raw)==2 and raw[0]=="--protection-worker":return background.worker_main(raw[1])
     p=argparse.ArgumentParser(prog="threatintercept-guard",description="Local-first on-demand file inspection. No automatic deletion or uploads.")
     p.add_argument("--version",action="version",version=__version__)
     sub=p.add_subparsers(dest="action")
@@ -20,7 +22,9 @@ def main(argv=None):
     i=sub.add_parser("intel-remove");i.add_argument("name");i.add_argument("--confirm",action="store_true")
     i=sub.add_parser("intel-refresh-bazaar");i.add_argument("--yes",action="store_true")
     u=sub.add_parser("check-app-update");u.add_argument("--yes",action="store_true");u.add_argument("--download-dir",type=Path)
-    mo=sub.add_parser("monitor");mo.add_argument("folders",nargs="*",help="Optional personal folders; omit to monitor all accessible local volumes");mo.add_argument("--confirmed-action",choices=("notify","quarantine","purge"),default="notify");mo.add_argument("--isolate-review",action="store_true");mo.add_argument("--no-native-notifications",action="store_true");mo.add_argument("--confirm",action="store_true");mo.add_argument("--confirm-delete",action="store_true")
+    for command in ("monitor","monitor-background"):
+        mo=sub.add_parser(command);mo.add_argument("folders",nargs="*",help="Optional personal folders; omit to monitor all accessible local volumes");mo.add_argument("--confirmed-action",choices=("notify","quarantine","purge"),default="notify");mo.add_argument("--isolate-review",action="store_true");mo.add_argument("--no-native-notifications",action="store_true");mo.add_argument("--confirm",action="store_true");mo.add_argument("--confirm-delete",action="store_true")
+    sub.add_parser("monitor-status");stop=sub.add_parser("monitor-stop");stop.add_argument("--confirm",action="store_true")
     sub.add_parser("monitor-alerts");pu=sub.add_parser("purge");pu.add_argument("id");pu.add_argument("--confirm",action="store_true")
     a=p.parse_args(argv);cancel=threading.Event()
     try:
@@ -32,10 +36,12 @@ def main(argv=None):
         if a.action=="engine-setup":
             if not a.yes:print("Use --yes only if you authorize the verified vendor engine download and official signature refresh. No OS settings change.");return 2
             from . import managed_engine
-            print(managed_engine.setup(cancel,lambda line:print(line,flush=True)));return 0
+            with background.maintenance():print(managed_engine.setup(cancel,lambda line:print(line,flush=True)))
+            return 0
         if a.action=="update-signatures":
             if not a.yes:print("Use --yes only if you authorize installed official freshclam to contact ClamAV update servers.");return 2
-            ok,detail=core.update_signatures(cancel);print(detail);return 0 if ok else 2
+            with background.maintenance():ok,detail=core.update_signatures(cancel)
+            print(detail);return 0 if ok else 2
         if a.action=="update-defender":
             if not a.yes:print("Use --yes to run the installed vendor definition updater.");return 2
             ok,detail=core.defender_update(cancel);print(detail);return 0 if ok else 2
@@ -59,15 +65,25 @@ def main(argv=None):
         if a.action=="defender-scan":
             if not a.confirm:print("Explicit --confirm required. Defender existing cloud and real-time policies still apply.");return 2
             result=core.defender_custom_scan(a.path);print(json.dumps(result,ensure_ascii=True,indent=2));return 0 if result["returncode"]==0 else 2
-        if a.action=="monitor":
-            if not a.confirm:print("Use --confirm to start accessible-device or selected-folder monitoring until Ctrl+C. No stealth service or automatic startup.");return 2
+        if a.action in ("monitor","monitor-background"):
+            if not a.confirm:print("Use --confirm to explicitly enable accessible-device or selected-folder monitoring. No automatic startup.");return 2
             if a.confirmed_action=="purge" and not a.confirm_delete:print("Permanent confirmed deletion is irreversible. Use --confirm-delete only if you explicitly accept it.");return 2
             policy=monitor.Policy(tuple(Path(x) for x in a.folders),a.confirmed_action,a.isolate_review,not a.no_native_notifications,scope="folders" if a.folders else "device")
-            (monitor.FolderMonitor if a.folders else monitor.DeviceMonitor)(policy,lambda kind,detail:print(json.dumps({"event":kind,**detail},ensure_ascii=True),flush=True),cancel).run();return 0
+            if a.action=="monitor-background":
+                background.start(policy,allow_purge=a.confirm_delete)
+                print("Background protection requested. Use monitor-status to check coverage or monitor-stop --confirm to stop.")
+                return 0
+            return background.run_foreground(policy,lambda kind,detail:print(json.dumps({"event":kind,**detail},ensure_ascii=True),flush=True),cancel,allow_purge=a.confirm_delete)
+        if a.action=="monitor-status":
+            status=background.snapshot();print(json.dumps(status,ensure_ascii=True,indent=2));return 2 if status["phase"] in ("failed","unknown") else 0
+        if a.action=="monitor-stop":
+            if not a.confirm:print("Use --confirm to stop background protection.");return 2
+            print("Stop requested; check monitor-status until protection is off." if background.request_stop() else "Protection is off.");return 0
         if a.action=="monitor-alerts":print(json.dumps(monitor.read_alerts(),ensure_ascii=True,indent=2));return 0
         if a.action=="purge":
             if not a.confirm:print("Permanent confirmed quarantine deletion cannot be restored; explicit --confirm required.");return 2
-            print(json.dumps(core.purge(a.id),ensure_ascii=True,indent=2));return 0
+            with background.maintenance():print(json.dumps(core.purge(a.id),ensure_ascii=True,indent=2))
+            return 0
         if a.action=="history":print(json.dumps(core.read_history(),indent=2));return 0
         if a.action=="quarantine-list":print(json.dumps(core.quarantine_items(),indent=2));return 0
         if a.action=="restore":
@@ -75,10 +91,11 @@ def main(argv=None):
             print(json.dumps(core.restore(a.id),indent=2));return 0
         if a.action=="quarantine":
             if not a.confirm:print("Use --confirm to explicitly authorize a recoverable move after a new scan.");return 2
-            item=core.inspect_file(Path(a.path),core.choose_engine(),cancel)
-            print(json.dumps(item.as_dict(),ensure_ascii=True,indent=2))
-            if not item.confirmed:print("Not a confirmed detection; no file moved.");return 2
-            print(json.dumps(core.quarantine(item),ensure_ascii=True,indent=2));return 0
+            with background.maintenance():
+                item=core.inspect_file(Path(a.path),core.choose_engine(),cancel)
+                print(json.dumps(item.as_dict(),ensure_ascii=True,indent=2))
+                if not item.confirmed:print("Not a confirmed detection; no file moved.");return 2
+                print(json.dumps(core.quarantine(item),ensure_ascii=True,indent=2));return 0
         if a.action=="scan":
             if a.paths and (a.quick or a.full):p.error("Use explicit paths OR --quick/--full")
             roots=core.quick_roots() if a.quick else core.full_roots() if a.full else a.paths

@@ -1,15 +1,17 @@
 """Native Tk smoke checks and screenshot capture; only an isolated temporary home."""
 from pathlib import Path
-import os, sys, time, tkinter as tk, tempfile, subprocess
+import os, sys, time, tkinter as tk, tempfile, subprocess, hashlib
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from guard.gui import GuardApp
 import guard.gui as gui
+from guard import core, background, intel, monitor
 
 def exercise():
     with tempfile.TemporaryDirectory(prefix="guard-ui-qa-") as home:
         os.environ["HOME"]=home;os.environ["USERPROFILE"]=home
+        core.STATE=Path(home)/".threatintercept-guard";background.directory(True)
         root=tk.Tk()
         try:
             root.geometry("1250x830+0+0")
@@ -25,22 +27,21 @@ def exercise():
             # No whole-machine path is enumerated by this smoke test.
             app.show("Monitor");root.update_idletasks();root.update()
             assert app.monitor_scope.get()=="device" and not app.monitor_roots
-            from guard import monitor
-            with patch("guard.gui.messagebox.askyesno",return_value=True),patch("guard.gui.filedialog.askdirectory",side_effect=AssertionError("Unexpected folder picker")),patch.object(monitor,"DeviceMonitor") as worker:
+            with patch("guard.gui.messagebox.askyesno",return_value=True),patch("guard.gui.filedialog.askdirectory",side_effect=AssertionError("Unexpected folder picker")),patch.object(background,"start") as worker:
                 app.begin_monitor()
-                app.monitor_worker.join(2)
                 assert worker.call_args.args[0].scope=="device" and worker.call_args.args[0].roots==()
-                worker.return_value.run.assert_called_once()
+                worker.assert_called_once()
             app.monitor_running=False;app.monitor_status.set("Live protection off")
             app.show("Overview");root.update_idletasks();root.update()
             # No real-world scanning or protection changes: verify layout using harmless UI state only.
+            app.monitor_next=time.monotonic()+10
             app.monitor_running=True;app.monitor_status.set("Folder protection active · QA")
             app.refresh_overview();assert app.overview_head.cget("text")=="Monitoring · inspection pending"
             app.monitor_health={'warning':'Engine unavailable','pending':1,'time':time.monotonic()}
             app.refresh_overview();assert app.overview_head.cget("text")=="Monitoring · limited coverage"
             app.monitor_health={'warning':'','pending':0,'time':time.monotonic()}
             app.refresh_overview();assert app.overview_head.cget("text")=="Folder protection active"
-            app.monitor_running=False;app.monitor_status.set("Folder monitoring off");app.refresh_overview()
+            app.monitor_running=False;app.monitor_status.set("Live protection off");app.refresh_overview();app.monitor_next=0
             assert app.overview_head.cget("text")=="Live protection is off"
             for name in app.nav:
                 app.show(name);root.update_idletasks();root.update()
@@ -111,28 +112,70 @@ def exercise():
                 subprocess.run(["import","-window","root",os.environ["GUARD_UI_SCREENSHOT"]],check=True)
             assert not errors,errors
             print("PASS: native Tk navigation, real dashboard state and empty-history wording")
+            # ACTUAL native GUI entry point, with only this temporary home's
+            # Downloads selected and native notifications disabled.
+            folder=Path(home)/"Downloads";folder.mkdir()
+            payload=b"Harmless closed-window native GUI review fixture"
+            intel.replace_source("GUI QA","synthetic",(hashlib.sha256(payload).hexdigest()+"\n").encode())
+            app.monitor_scope.set("folders");app.monitor_roots=[folder];app.monitor_native.set(False);app.show("Monitor")
+            with patch("guard.gui.messagebox.askyesno",return_value=True):app.begin_monitor()
+            deadline=time.monotonic()+35
+            while background.snapshot().get("phase")!="running" and time.monotonic()<deadline:
+                root.update();time.sleep(.1)
+            running=background.snapshot()
+            assert running["phase"]=="running",running
+            session=running["session"]
+            app.on_close();assert app.closed
+            fixture=folder/"after-window-close.txt";fixture.write_bytes(payload)
+            deadline=time.monotonic()+35
+            while background.snapshot().get("alerts",0)<1 and time.monotonic()<deadline:time.sleep(.15)
+            assert background.snapshot().get("alerts",0)>=1,background.snapshot()
+            assert fixture.read_bytes()==payload
+            # Reopen actual Tk Guard in the same fixture profile; no new process
+            # is spawned, status and persistent alert history are attached.
+            root=tk.Tk();root.report_callback_exception=lambda t,v,tb:errors.append(str(v));app=GuardApp(root)
+            root.update()
+            assert app.monitor_running and app.monitor_session==session,background.snapshot()
+            assert any(r.get("path")==str(fixture) for r in app.monitor_alerts)
+            assert background.snapshot()["session"]==session
             if os.name=="nt":
-                # Real GUI entry point: one consent, safe monitoring stop, managed
-                # download, direct handoff. No folder picker or execution of fixture.
-                app.monitor_running=True;app.monitor_cancel.clear()
+                # Real update action requests safe termination, waits for lifetime
+                # lock release, then uses mocked signed installer handoff.
                 release={"version":"0.3.9","version_code":12,"platform":"windows-x64","available":True,
                          "artifact":{"name":"ThreatIntercept-Guard-0.3.9-Windows-x64-Setup.exe","size":100}}
                 staged=Path(home)/release["artifact"]["name"]
                 app.release=release;app.show("Updates")
-                with patch("guard.gui.updates.windows_update_artifact",return_value=release["artifact"]),patch("guard.gui.updates.stage_windows_installer",return_value=staged) as download,patch("guard.gui.updates.launch_windows_installer") as handoff,patch("guard.gui.filedialog.askdirectory",side_effect=AssertionError("Windows update opened a folder picker")),patch("guard.gui.messagebox.askyesno",return_value=True),patch.object(root,"destroy") as close:
+                def verify_inactive(*a,**kw):
+                    assert not background.snapshot()["active"],background.snapshot()
+                    return staged
+                # Shared maintenance gate held by download ensures that a new
+                # monitor cannot appear between verification and staging.
+                with patch("guard.gui.updates.windows_update_artifact",return_value=release["artifact"]),patch("guard.gui.updates.stage_windows_installer",side_effect=verify_inactive) as download,patch("guard.gui.updates.launch_windows_installer") as handoff,patch("guard.gui.filedialog.askdirectory",side_effect=AssertionError("Windows update opened a folder picker")),patch("guard.gui.messagebox.askyesno",return_value=True),patch.object(root,"destroy") as close:
                     app.download_update()
-                    assert app.monitor_cancel.is_set() and app.install_request is release
-                    assert not download.called
-                    app.queue.put(("monitor","stopped",{"scanned":0,"alerts":0}))
-                    deadline=time.monotonic()+8
+                    deadline=time.monotonic()+35
                     while not app.closed and time.monotonic()<deadline:
-                        root.update();time.sleep(.03)
+                        root.update();time.sleep(.05)
                     assert app.closed and close.called,errors
                     assert download.call_count==1 and handoff.call_count==1
                     assert handoff.call_args.args==(staged,release)
-                print("PASS: native Windows GUI update consent, monitor stops before download, installer handoff and close.")
+                print("PASS: native Windows GUI updater waits for real background worker stop before installer handoff.")
+            else:
+                app.stop_monitor()
+                deadline=time.monotonic()+25
+                while background.snapshot()["active"] and time.monotonic()<deadline:
+                    root.update();time.sleep(.1)
+                assert not background.snapshot()["active"],background.snapshot()
+            assert not errors,errors
+            print("PASS: actual native GUI start, close, harmless post-close alert, reopen attaches same worker, safe stop.")
 
         finally:
+            # Always stop only our isolated fixture worker before temp cleanup.
+            if background.snapshot()["active"]:
+                try:background.request_stop()
+                except Exception:pass
+                deadline=time.monotonic()+25
+                while background.snapshot()["active"] and time.monotonic()<deadline:time.sleep(.15)
             if "app" in locals():app.closed=True
-            root.destroy()
+            try:root.destroy()
+            except tk.TclError:pass
 if __name__=="__main__":exercise()

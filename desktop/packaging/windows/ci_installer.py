@@ -58,6 +58,43 @@ def registry_record():
                 for name in ("DisplayName", "DisplayVersion", "InstallLocation", "UninstallString")}
 
 
+def qualify_running_worker_block(setup,app,uninstall,work,version):
+    """Actual installed no-window worker prevents direct setup/uninstall."""
+    import sys
+    sys.path.insert(0,str(ROOT))
+    from guard import background
+    home=work/"worker-installer-qa";home.mkdir()
+    folder=home/"Downloads";folder.mkdir()
+    (folder/"fixture.txt").write_text("Harmless installer blocker fixture",encoding="utf-8")
+    background._windows_create_private(home/".threatintercept-guard")
+    env={**os.environ,"HOME":str(home),"USERPROFILE":str(home)}
+    cli=app/"CLI/ThreatInterceptGuardCLI.exe"
+    def status():
+        r=subprocess.run([str(cli),"monitor-status"],env=env,capture_output=True,text=True,timeout=10)
+        return json.loads(r.stdout)
+    run([cli,"monitor-background",folder,"--no-native-notifications","--confirm"],env=env)
+    try:
+        until=time.monotonic()+35
+        last={}
+        while time.monotonic()<until:
+            last=status()
+            if last.get("phase")=="running":break
+            time.sleep(.25)
+        if last.get("phase")!="running":raise RuntimeError("Installed background worker did not start")
+        session=last["session"];digest=sha(app/"ThreatInterceptGuard.exe")
+        for candidate,label in ((setup,"blocked-setup"),(uninstall,"blocked-uninstall")):
+            result=subprocess.run([str(candidate),"/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-","/LOG="+str(work/(label+".log"))],cwd=ROOT,timeout=35,capture_output=True)
+            if result.returncode==0:raise RuntimeError("Installer/uninstaller did not block active monitoring")
+            current=status()
+            if registry_record()["DisplayVersion"]!=version or sha(app/"ThreatInterceptGuard.exe")!=digest or not current["active"] or current["session"]!=session:raise RuntimeError("Blocked install changed active worker or installation")
+    finally:
+        run([cli,"monitor-stop","--confirm"],env=env,capture_output=True)
+        end=time.monotonic()+25
+        while status()["active"] and time.monotonic()<end:time.sleep(.25)
+        if status()["active"]:raise RuntimeError("Installer QA background worker did not stop safely")
+    print("PASS: direct Windows setup and uninstall blocked real installed background worker; stopped explicitly before proceeding.")
+
+
 def qualify_install(setup, payload, checks, version, work):
     # This runs only on a fresh ephemeral hosted Windows runner; refuse to touch
     # a pre-existing installation. No system data, permissions, or Defender changes.
@@ -119,6 +156,7 @@ def qualify_install(setup, payload, checks, version, work):
         uninstall = Path(record["UninstallString"].strip('"'))
         if not uninstall.is_file() or uninstall.parent.resolve() != app.resolve() or not uninstall.name.lower().startswith("unins"):
             raise RuntimeError("Unexpected uninstaller path")
+        qualify_running_worker_block(setup,app,uninstall,work,version)
         run([uninstall, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
              "/LOG=" + str(work / "uninstall.log")])
         deadline = time.monotonic() + 15

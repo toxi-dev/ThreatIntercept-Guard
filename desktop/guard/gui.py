@@ -4,7 +4,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 import queue, threading, json, time, os, sys, webbrowser
 from pathlib import Path
-from . import core, intel, monitor, updates, release_config, web, managed_engine, __version__
+from . import core, intel, monitor, background, updates, release_config, web, managed_engine, __version__
 # Shared, high-contrast dark theme. Status colours are reserved for real state.
 BG="#101216";SIDEBAR="#16191E";PANEL="#1B1F25";PANEL2="#292F37";TEXT="#F4F5F7";MUTED="#B3BCC8";RED="#DA3451";GREEN="#79D5AF";AMBER="#F2B876";BORDER="#303640"
 HERO="#20262D";HERO_BORDER="#3A4652";ACCENT_BG="#30232B"
@@ -43,9 +43,10 @@ class GuardApp:
         self.progress_path=tk.StringVar(value="No active scan");self.counts=core.summary_counter();self.last_summary=None;self.findings={};self.selected_roots=[];self.log_limit=4000
         self.queue=queue.Queue(maxsize=256);self.cancel=threading.Event();self.worker=None;self.page=None;self.scan_running=False;self.update_running=False;self.closed=False;self.row_map={}
         self.nav={};self.release=None;self.install_request=None;self.staged_installer=None;self.update_status=tk.StringVar(value="Not checked yet");self.update_progress=tk.StringVar(value="");self.last_action=tk.StringVar(value="No recent update");self.engine_available=False;self.defender_available=False;self.defender_busy=False;self.defender_next=0.;self.update_kind=""
-        self.monitor_running=False;self.monitor_cancel=threading.Event();self.monitor_roots=[];self.monitor_scope=tk.StringVar(value="device");self.monitor_policy=tk.StringVar(value="notify");self.monitor_review=tk.BooleanVar(value=False);self.monitor_native=tk.BooleanVar(value=True);self.monitor_status=tk.StringVar(value="Live protection off");self.monitor_detail=tk.StringVar(value="Whole-device scope selected. Turn on monitoring to begin.");self.monitor_notice=tk.StringVar(value="");self.monitor_alerts=monitor.read_alerts();self.monitor_events=0;self.monitor_health=None;self.monitor_started=0.
+        self.monitor_running=False;self.monitor_session=None;self.monitor_phase="off";self.monitor_next=0.;self.monitor_alert_poll=0.;self.monitor_roots=[];self.monitor_scope=tk.StringVar(value="device");self.monitor_policy=tk.StringVar(value="notify");self.monitor_review=tk.BooleanVar(value=False);self.monitor_native=tk.BooleanVar(value=True);self.monitor_status=tk.StringVar(value="Live protection off");self.monitor_detail=tk.StringVar(value="Whole-device scope selected. Turn on monitoring to begin.");self.monitor_notice=tk.StringVar(value="");self.monitor_alerts=monitor.read_alerts();self.monitor_events=0;self.monitor_health=None;self.monitor_started=0.
         self.web_store=web.ListStore(Path.home()/".threatintercept-guard"/"web-domains.txt");self.web_proxy=None;self.web_busy=False;self.web_auto=tk.BooleanVar(value=False);self.web_next=0.;self.web_last_block=0;self.web_bell=0.;self.web_footer=tk.StringVar(value="Web DNS proxy off");self.web_status=tk.StringVar(value="Local DNS proxy off");self.web_ip=tk.StringVar();self.web_name=tk.StringVar()
         self.create_shell()
+        self.refresh_background(force=True)
         self.show("Overview")
         root.protocol("WM_DELETE_WINDOW",self.on_close)
         root.after(100,self.drain)
@@ -319,7 +320,9 @@ class GuardApp:
             self.web_status.set("Listening on 127.0.0.1:5354 (UDP/TCP). Configure compatible client explicitly.")
         except Exception as e:self.web_status.set(f"Proxy not started: {e}")
     def stop_web(self):
-        if self.web_proxy:self.web_proxy.close();self.web_proxy=None
+        if self.web_proxy:
+            if not messagebox.askyesno("Stop local DNS proxy","Have you reconfigured every DNS client that uses Guard’s loopback proxy? Stop only after changing those clients to a working resolver.",parent=self.root):return
+            self.web_proxy.close();self.web_proxy=None
         self.web_status.set("Local DNS proxy off")
     def refresh_web_status(self):
         if self.web_auto.get() and not self.web_busy and not self.update_running and not self.install_request and not self.staged_installer and time.monotonic()>=self.web_next:self.refresh_web_feed()
@@ -425,7 +428,7 @@ class GuardApp:
         c=self.card("Continuous protection","Control Guard’s local-device monitoring and review detection coverage.")
         tk.Label(c,textvariable=self.monitor_status,bg=PANEL,fg=TEXT if self.monitor_running else MUTED,font=(FONT[0],14,"bold"),anchor="w").pack(fill="x",pady=(8,4))
         tk.Label(c,textvariable=self.monitor_detail,bg=PANEL,fg=MUTED,font=(FONT[0],9),anchor="w",wraplength=730,justify="left").pack(fill="x",pady=(0,5))
-        self.label(c,"Cycles through accessible local files while Guard stays open. Polling, not a kernel hook: keep OS protection enabled. Protected paths, links, network/virtual filesystems and offline cloud placeholders are excluded.",9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w")
+        self.label(c,"Runs as a separate user process, even with this window closed. Reopen Guard to review alerts or stop protection. No automatic startup; check protection after logout or reboot. Polling, not a kernel hook: keep OS protection enabled. Protected paths, links, network/virtual filesystems and offline cloud placeholders are excluded.",9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w")
         if not self.engine_available and not self.monitor_running:
             ttk.Button(c,text="Set up Guard's malware engine",style="Accent.TButton",command=self.begin_managed_setup).pack(anchor="w",pady=(5,2))
             self.label(c,"Without a ready signature engine, Guard performs limited local hash and static checks.",9,AMBER,PANEL,wraplength=730,justify="left").pack(anchor="w")
@@ -476,29 +479,90 @@ class GuardApp:
     def monitor_clear(self):
         if not self.monitor_running:self.monitor_roots=[];self.show("Monitor")
     def begin_monitor(self):
+        self.refresh_background(force=True)
         if self.scan_running or self.update_running or self.monitor_running:messagebox.showwarning("Monitor","Finish current operation first.");return
         scope=self.monitor_scope.get()
         try:p=monitor.validate_policy(monitor.Policy(tuple(self.monitor_roots) if scope=="folders" else (),self.monitor_policy.get(),self.monitor_review.get(),self.monitor_native.get(),scope=scope))
         except (OSError,ValueError) as e:messagebox.showwarning("Monitor",str(e));return
-        detail=("Monitor accessible local volumes automatically, including existing and changed files, while Guard stays open. The first sweep and revisits take time; inaccessible, network, virtual and linked paths are excluded. This does not block execution or replace OS protection." if scope=="device" else "Monitor selected personal folders while Guard stays open, including existing and changed accessible files.")+" No device file or hash is uploaded by Guard. Automatic isolation/deletion, if explicitly enabled, is limited to eligible owned files in Downloads, Desktop and Documents; other detections notify only."
+        detail=("Monitor accessible local volumes automatically, including existing and changed files, in a separate background process until you stop protection or the OS ends the process. The first sweep and revisits take time; inaccessible, network, virtual and linked paths are excluded. This does not block execution or replace OS protection." if scope=="device" else "Monitor selected personal folders in a separate background process until you stop protection or the OS ends it, including existing and changed accessible files.")+" No device file or hash is uploaded by Guard. Automatic isolation/deletion, if explicitly enabled, is limited to eligible owned files in Downloads, Desktop and Documents; other detections notify only."
         if not self.engine_available:detail+= "\n\nSIGNATURE ENGINE NOT READY: this session may be limited to hash and static checks. Use Set up Guard malware engine first for broad signature scanning."
         if p.confirmed=='purge':detail+="\n\nPERMANENT DELETION ENABLED: confirmed actual local-engine detections in eligible files will first be moved to quarantine, verified, then permanently deleted with no recovery. This can destroy a false-positive file. No SSD physical-erasure guarantee. Harmless EICAR tests are excluded."
         elif p.confirmed=='quarantine':detail+="\n\nConfirmed detections in eligible personal files are temporarily isolated."
         if p.isolate_review:detail+="\n\nEligible uncertain indicators will be moved to reversible quarantine for your decision. Privacy-only findings and unsafe/shared paths are not moved."
         if not messagebox.askyesno("Enable live protection",detail+"\n\nStart with these settings?",parent=self.root):return
         if p.confirmed=='purge':
-            phrase=simpledialog.askstring("Permanent deletion confirmation","Type DELETE CONFIRMED to authorize irreversible automatic deletion during this monitoring session:",parent=self.root)
+            phrase=simpledialog.askstring("Permanent deletion confirmation","Type DELETE CONFIRMED to authorize irreversible automatic deletion during this monitoring session (including after this window closes):",parent=self.root)
             if phrase!='DELETE CONFIRMED':return
-        self.monitor_running=True;self.monitor_health=None;self.monitor_started=time.monotonic();self.monitor_cancel=threading.Event();self.monitor_status.set("Starting live protection…");self.monitor_detail.set("Preparing local inspection.");self.monitor_notice.set("")
-        def emit(kind,data):
-            while not self.closed:
-                try:self.queue.put(("monitor",kind,data),timeout=.2);break
-                except queue.Full:
-                    if self.monitor_cancel.is_set() and kind not in ('alert','stopped'):break
-        worker=(monitor.DeviceMonitor if scope=="device" else monitor.FolderMonitor)(p,emit,self.monitor_cancel)
-        self.monitor_worker=threading.Thread(target=worker.run,daemon=True);self.monitor_worker.start();self.show("Monitor")
+        try:background.start(p,allow_purge=p.confirmed=="purge")
+        except (OSError,ValueError,background.Busy) as e:
+            messagebox.showwarning("Live protection",str(e),parent=self.root);return
+        self.refresh_background(force=True);self.show("Monitor")
     def stop_monitor(self):
-        if self.monitor_running:self.monitor_cancel.set();self.monitor_status.set("Stopping live protection…")
+        try:requested=background.request_stop()
+        except (OSError,ValueError,background.Busy) as e:
+            self.monitor_notice.set(str(e))
+            if self.install_request:
+                self.install_request=None;self.update_progress.set("Could not stop background protection; update not started.")
+                messagebox.showwarning("App update",str(e),parent=self.root)
+            return
+        self.refresh_background(force=True)
+        if requested:self.monitor_status.set("Stopping background protection…")
+    def refresh_background(self,force=False):
+        now=time.monotonic()
+        if not force and now<self.monitor_next:return
+        self.monitor_next=now+1.0
+        data=background.snapshot();was_active=self.monitor_running
+        session=data.get("session");new_session=session is not None and session!=self.monitor_session
+        self.monitor_running=bool(data.get("active"));self.monitor_phase=data.get("phase","off")
+        if new_session:
+            self.monitor_session=session;policy=data.get("policy",{})
+            mode=policy.get("scope")
+            if mode in ("device","folders"):self.monitor_scope.set(mode)
+            if policy.get("confirmed") in ("notify","quarantine","purge"):self.monitor_policy.set(policy["confirmed"])
+            if type(policy.get("isolate_review")) is bool:self.monitor_review.set(policy["isolate_review"])
+            if type(policy.get("native_notifications")) is bool:self.monitor_native.set(policy["native_notifications"])
+            roots=policy.get("roots",[])
+            if isinstance(roots,list) and len(roots)<=8 and all(isinstance(p,str) for p in roots):self.monitor_roots=[Path(p) for p in roots]
+        phase=self.monitor_phase;engine=data.get("engine","");version=data.get("engine_version","")
+        self.monitor_health=data.get("health") if phase=="running" else None
+        if phase=="running":
+            title=("Device protection active · " if self.monitor_scope.get()=="device" else "Folder protection active · ") if version else "Limited monitoring · "
+            self.monitor_status.set(title+engine)
+            h=self.monitor_health
+            if h is None:self.monitor_detail.set("Background worker is checking existing and changed files.")
+            elif now-h["time"]>=120:
+                self.monitor_status.set("Background coverage status stale")
+                self.monitor_detail.set("Worker heartbeat is alive, but inspection progress is over two minutes old. Coverage is unknown.")
+                self.monitor_health=None
+            elif h.get("scope")=="device":self.monitor_detail.set(f"{h['volumes']} local volume(s) · {h['sweeps']:,} completed sweep(s) · {h['visited']:,} entries this sweep · {h['scanned']:,} files inspected · {h['alerts']} alerts · {h['errors']} errors · {h['skipped']} skipped. {h['warning']}")
+            else:self.monitor_detail.set(f"{h['tracked']:,} tracked · {h['scanned']:,} scanned · {h['pending']:,} awaiting inspection · {h['alerts']} alerts · {h['errors']} errors · {h['skipped']} skipped"+(f" · {h['warning']}" if h['warning'] else ""))
+        elif phase=="starting":
+            self.monitor_status.set("Starting background protection…");self.monitor_detail.set("Waiting for the separate worker and engine.")
+        elif phase=="stopping":
+            self.monitor_status.set("Stopping background protection…");self.monitor_detail.set("Waiting for the worker to finish its current safe operation and exit.")
+        elif phase=="unknown":
+            self.monitor_status.set("Background worker status unverified");self.monitor_detail.set("Protection coverage is unknown; no safety claim. Retry stopping or reopen Guard.")
+        elif phase=="failed":
+            self.monitor_status.set("Live protection off · worker stopped");self.monitor_detail.set("Background protection stopped or could not start. Turn it on again after reviewing the notice.")
+        else:
+            self.monitor_status.set("Live protection off")
+            if session:self.monitor_detail.set("Background worker is stopped. Turn on protection to resume.")
+        notice=data.get("notice","")
+        if self.monitor_running and data.get("version") and data["version"]!=__version__:
+            notice="An earlier Guard version is still monitoring. Stop it and enable protection with this version."
+        if notice:self.monitor_notice.set(notice)
+        elif new_session:self.monitor_notice.set("")
+        if new_session or data.get("alerts",0)!=self.monitor_events or now>=self.monitor_alert_poll:
+            self.monitor_events=data.get("alerts",0);self.monitor_alert_poll=now+5
+            records=monitor.read_alerts()
+            latest=data.get("last_alert")
+            if isinstance(latest,dict) and latest.get("status") in ("review","detected") and latest not in records:records=(records+[latest])[-monitor.MAX_ALERTS:]
+            if records and records!=self.monitor_alerts:
+                self.monitor_alerts=records;self.refresh_monitor_alerts()
+            if self.monitor_events and self.monitor_running:self.state.set(f"{self.monitor_events} MONITOR ALERT(S)")
+        # Rebuild control availability only upon transitions, preserving alert selection.
+        if (was_active!=self.monitor_running or new_session) and self.page in ("Monitor","Overview"):self.show(self.page)
+        if was_active and not self.monitor_running and self.install_request:self.start_windows_download()
     def show_monitor_alert(self):
         ids=self.monitor_table.selection()
         if not ids:return
@@ -681,6 +745,7 @@ class GuardApp:
         self.cancel=threading.Event();self.update_kind="check"
         self.background_action("App update check",lambda:updates.check(self.cancel),allow_monitor=True);self.show("Updates")
     def download_update(self):
+        self.refresh_background(force=True)
         if self.staged_installer:
             self.install_staged_update();return
         if not self.release or not self.release.get('available') or self.scan_running or self.update_running or self.install_request:return
@@ -691,11 +756,11 @@ class GuardApp:
             if self.web_proxy or self.web_busy:
                 messagebox.showwarning("App update","Stop the local DNS proxy (after changing clients that depend on it) and let any web refresh finish before installing an update.",parent=self.root);return
             detail=f"Download and install Guard {self.release['version']} ({format_bytes(a['size'])}) from the official signed release channel? Guard verifies the download before running the installer, closes during installation and reopens when it is finished. Your settings and quarantine remain in your profile. Keep Microsoft Defender enabled."
-            if self.monitor_running:detail+="\n\nLive protection will stop for the update. Turn it back on after Guard restarts."
+            if self.monitor_running:detail+="\n\nBackground protection must stop and exit before installation. Turn it back on after Guard restarts."
             if not messagebox.askyesno("Download and install",detail,parent=self.root):return
             self.install_request=self.release
             if self.monitor_running:
-                self.update_progress.set("Stopping monitoring safely before download…");self.stop_monitor();self.show("Updates");return
+                self.update_progress.set("Stopping background protection safely before download…");self.stop_monitor();self.show("Updates");return
             self.start_windows_download();return
         if self.monitor_running:
             messagebox.showinfo("App update","Stop monitoring before downloading a portable package.",parent=self.root);return
@@ -712,11 +777,12 @@ class GuardApp:
         self.background_action("Windows update download",lambda:updates.stage_windows_installer(release,self.cancel,lambda n,total:self.queue.put(("download_progress",n,total))))
         self.show("Updates")
     def install_staged_update(self):
+        self.refresh_background(force=True)
         if not self.staged_installer or self.scan_running or self.update_running or self.monitor_running or self.web_proxy or self.web_busy:return False
         path,release=self.staged_installer
         try:
             self.update_progress.set("Verifying installer again and starting update…");self.root.update_idletasks()
-            updates.launch_windows_installer(path,release)
+            with background.maintenance():updates.launch_windows_installer(path,release)
         except Exception as e:
             self.update_progress.set("Installer did not start. Your existing Guard remains open; retry the verified installer.")
             messagebox.showwarning("App update",str(e),parent=self.root)
@@ -776,18 +842,19 @@ class GuardApp:
         privacy=self.privacy.get();keep=self.history_enabled.get();cancel=self.cancel
         def job():
             try:
-                eng=core.choose_engine();self.queue.put(("engine",eng))
-                def emit(item,c):
-                    while not self.closed:
-                        try:self.queue.put(("result",item,c),timeout=.2);break
-                        except queue.Full:
-                            if cancel.is_set():raise core.Cancelled()
-                result=core.scan(roots,eng,cancel,emit,privacy)
-                note=""
-                if keep:
-                    try:core.record_history(result)
-                    except (OSError,ValueError):note="History could not be saved."
-                self.queue.put(("done",result,note))
+                with background.maintenance():
+                    eng=core.choose_engine();self.queue.put(("engine",eng))
+                    def emit(item,c):
+                        while not self.closed:
+                            try:self.queue.put(("result",item,c),timeout=.2);break
+                            except queue.Full:
+                                if cancel.is_set():raise core.Cancelled()
+                    result=core.scan(roots,eng,cancel,emit,privacy)
+                    note=""
+                    if keep:
+                        try:core.record_history(result)
+                        except (OSError,ValueError):note="History could not be saved."
+                    self.queue.put(("done",result,note))
             except Exception as e:self.queue.put(("error",f"{type(e).__name__}: {e}"))
         self.worker=threading.Thread(target=job,daemon=True);self.worker.start();self.show("Scan")
     def stats_update(self):
@@ -803,10 +870,15 @@ class GuardApp:
         if self.scan_running or self.update_running or (self.monitor_running and not allow_monitor):return
         self.update_running=True;self.state.set(action.upper())
         def job():
-            try:self.queue.put(("action",action,True,func()))
+            try:
+                if allow_monitor:value=func()
+                else:
+                    with background.maintenance():value=func()
+                self.queue.put(("action",action,True,value))
             except Exception as e:self.queue.put(("action",action,False,str(e)))
         threading.Thread(target=job,daemon=True).start()
     def begin_managed_setup(self):
+        self.refresh_background(force=True)
         if self.scan_running or self.update_running or self.monitor_running:return
         try:pkg=managed_engine.package()
         except ValueError as e:messagebox.showwarning("Malware engine",str(e));return
@@ -820,7 +892,10 @@ class GuardApp:
         if not messagebox.askyesno("Official signature update","Run installed freshclam now? It contacts ClamAV's signature update servers. No local files are uploaded. An active update service may prevent a second updater from running."):return
         self.update_running=True;self.update_kind="definitions";self.cancel=threading.Event();self.state.set("UPDATING SIGNATURES")
         def job():
-            ok,detail=core.update_signatures(self.cancel);self.queue.put(("action","Signature update",ok,detail))
+            try:
+                with background.maintenance():ok,detail=core.update_signatures(self.cancel)
+                self.queue.put(("action","Signature update",ok,detail))
+            except Exception as e:self.queue.put(("action","Signature update",False,str(e)))
         threading.Thread(target=job,daemon=True).start();self.show("Updates")
     def drain(self):
         deadline=time.monotonic()+.018
@@ -837,25 +912,6 @@ class GuardApp:
             elif typ=="defender_status":
                 d=q[1];self.defender_available=bool(d.get("available"));self.defender_busy=False;self.defender_next=time.monotonic()+120
                 self.defender_text.set(core.defender_status_text(d))
-            elif typ=="monitor":
-                kind,data=q[1:]
-                if kind=="running":self.monitor_status.set((("Device protection active · " if data.get("scope")=="device" else "Folder protection active · ") if data.get("version") else "Limited monitoring · ")+data['engine']);self.monitor_detail.set("Checking existing and changed files.")
-                elif kind=="status":
-                    self.monitor_health=data
-                    if data.get("scope")=="device":
-                        self.monitor_detail.set(f"{data['volumes']} local volume(s) · {data['sweeps']:,} completed sweep(s) · {data['visited']:,} entries this sweep · {data['scanned']:,} files inspected · {data['alerts']} alerts · {data['errors']} errors · {data['skipped']} skipped. {data['warning']}")
-                    else:self.monitor_detail.set(f"{data['tracked']:,} tracked · {data['scanned']:,} scanned · {data['pending']:,} awaiting inspection · {data['alerts']} alerts · {data['errors']} errors · {data['skipped']} skipped"+(f" · {data['warning']}" if data['warning'] else ""))
-                elif kind=="alert":
-                    self.monitor_alerts=(self.monitor_alerts+[data])[-monitor.MAX_ALERTS:];self.monitor_events+=1;self.monitor_notice.set(data['action']+". Open Monitor to review alerts.");self.state.set(f"{self.monitor_events} MONITOR ALERT(S)")
-                    if self.page=="Monitor":self.refresh_monitor_alerts()
-                    try:self.root.bell()
-                    except tk.TclError:pass
-                elif kind=="notification":self.monitor_notice.set(data['detail'])
-                elif kind=="error":self.monitor_notice.set(data['detail']);self.monitor_status.set("Monitoring error")
-                elif kind=="stopped":
-                    self.monitor_running=False;self.monitor_health=None;self.monitor_status.set("Live protection off");self.monitor_detail.set(f"Stopped · {data['scanned']:,} files scanned · {data['alerts']} alerts")
-                    if self.page in ("Monitor","Overview"):self.show(self.page)
-                    if self.install_request:self.start_windows_download()
             elif typ=="engine_progress":self.update_progress.set(q[1])
             elif typ=="download_progress":
                 done,total=q[1:];self.update_progress.set(f"{format_bytes(done)} of {format_bytes(total)} · {done*100//total}%")
@@ -897,7 +953,7 @@ class GuardApp:
                 elif action=="App update download":
                     if ok:
                         self.update_progress.set("Verified download complete")
-                        install="Close Guard, then run the verified Setup EXE to install the new version." if str(data).lower().endswith(".exe") else "Close Guard, extract the package and launch the new version."
+                        install="Close Guard, then run the verified Setup EXE to install the new version." if str(data).lower().endswith(".exe") else "Stop background protection, close Guard, extract the package and launch the new version."
                         messagebox.showinfo(action,f"Downloaded and verified:\n{data}\n\n{install} Existing installation has not been changed.")
                     else:self.update_progress.set("Download incomplete — no verified package saved");messagebox.showwarning(action,str(data))
                 elif ok:
@@ -909,23 +965,24 @@ class GuardApp:
                 if action in ("Signature update","Malware engine setup"):self.probe_engine()
                 if action=="Defender definition update":self.refresh_defender_status()
         if self.scan_running:self.stats_update()
-        self.refresh_overview();self.refresh_web_status()
+        self.refresh_background();self.refresh_overview();self.refresh_web_status()
         if os.name=="nt" and time.monotonic()>=self.defender_next:self.refresh_defender_status()
         if not self.closed:self.root.after(20 if not self.queue.empty() else 100,self.drain)
     def on_close(self):
+        if self.install_request:
+            messagebox.showinfo("Guard update","Wait for background protection to stop and the approved update to start.",parent=self.root);return
         if self.web_proxy:
-            if not messagebox.askyesno("Stop DNS proxy","Closing Guard will stop the local DNS proxy. Change any clients that depend on it first. Close anyway?"):return
-            self.stop_web()
-        if self.monitor_running:
-            if messagebox.askyesno("Stop protection","Closing Guard stops live protection. Stop now?"):self.stop_monitor();messagebox.showinfo("Guard","Monitoring is stopping. Close Guard after it stops.")
+            messagebox.showinfo("Local DNS proxy still active","The optional DNS-over-TLS proxy is a separate foreground session. Reconfigure every client using it, then use Stop proxy in Web protection before closing this window. Background file monitoring can continue independently.",parent=self.root)
+            return
+        if self.web_busy:
+            messagebox.showinfo("Web protection","Wait until the current local warning-list refresh finishes.",parent=self.root)
             return
         if self.scan_running or self.update_running:
             if not messagebox.askyesno("Stop Guard","Stop the current operation and close Guard?"):return
             self.cancel.set()
-            # Allow the worker to stop and record a partial summary rather
-            # than forcefully terminate during a file move.
             messagebox.showinfo("Guard","Stopping. Wait until the current operation finishes, then close Guard.")
             return
+        # The explicitly started worker owns its own lifetime lock and continues.
         self.closed=True;self.root.destroy()
 def launch():
     root=tk.Tk();GuardApp(root);root.mainloop()

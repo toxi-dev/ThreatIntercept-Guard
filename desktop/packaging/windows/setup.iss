@@ -33,7 +33,9 @@ WizardStyle=modern
 Compression=lzma2/normal
 SolidCompression=yes
 OutputBaseFilename=ThreatIntercept-Guard-{#GuardVersion}-Windows-x64-Setup
-CloseApplications=yes
+AppMutex=ThreatInterceptGuardBackground_v1,Global\ThreatInterceptGuardBackground_v1
+SetupMutex=ThreatInterceptGuardSetup_v1,Global\ThreatInterceptGuardSetup_v1
+CloseApplications=no
 RestartApplications=no
 CreateUninstallRegKey=yes
 
@@ -48,7 +50,29 @@ Name: "{group}\Uninstall ThreatIntercept Guard"; Filename: "{uninstallexe}"
 Filename: "{app}\ThreatInterceptGuard.exe"; WorkingDir: "{app}"; Flags: nowait; Check: IsGuardUpdate
 Filename: "{app}\ThreatInterceptGuard.exe"; WorkingDir: "{app}"; Description: "Launch ThreatIntercept Guard"; Flags: nowait postinstall skipifsilent unchecked; Check: IsManualInstall
 
+[Messages]
+SetupAppRunningError=ThreatIntercept Guard background protection is running. Reopen Guard, select Live protection, stop monitoring, then close Guard before retrying setup.
+UninstallAppRunningError=ThreatIntercept Guard background protection is running. Reopen Guard, stop monitoring, then close Guard before retrying uninstall.
+
 [Code]
+function InitializeUninstall(): Boolean;
+begin
+  { Prevent a new worker from starting during removal; AppMutex also refuses
+    a worker already holding its lifetime marker. }
+  CreateMutex('ThreatInterceptGuardSetup_v1');
+  CreateMutex('Global\ThreatInterceptGuardSetup_v1');
+  Result := not CheckForMutexes('ThreatInterceptGuardBackground_v1,Global\ThreatInterceptGuardBackground_v1');
+  if not Result then
+    SuppressibleMsgBox('ThreatIntercept Guard background protection is running. Reopen Guard and stop it before uninstalling.', mbError, MB_OK, IDOK);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if CheckForMutexes('ThreatInterceptGuardBackground_v1,Global\ThreatInterceptGuardBackground_v1') then
+    Result := 'Stop ThreatIntercept Guard background protection and close Guard before installing.';
+end;
+
 function IsGuardUpdate(): Boolean;
 begin
   Result := ExpandConstant('{param:GUARDUPDATE|0}') = '1';
