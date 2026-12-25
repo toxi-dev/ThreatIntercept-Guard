@@ -80,8 +80,21 @@ def exercise():
                 top=app.nav_canvas.winfo_rooty()
                 bottom=top+app.nav_canvas.winfo_height()
                 assert top<=nav.winfo_rooty()+2 and nav.winfo_rooty()+nav.winfo_height()<=bottom+2,(name,nav.winfo_rooty(),top,bottom)
-            app.show("Updates");root.update_idletasks();root.update()
-            assert app.canvas.yview()[0]==0 and app.canvas.yview()[1]<1
+            # A new page starts at its true top, regardless of whether all
+            # its controls fit in this platform's current font/DPI geometry.
+            app.show("Updates")
+            for _ in range(3):root.update_idletasks();root.update()
+            low,high=app.canvas.yview()
+            region=list(map(float,app.canvas.tk.splitlist(app.canvas.cget("scrollregion"))))
+            measured=max(app.canvas.winfo_height(),app.body.winfo_reqheight())
+            diag=(low,high,region,measured,app.canvas.winfo_height(),app.body.winfo_height())
+            assert low<=.001,("new page not at top",diag)
+            assert abs((region[3]-region[1])-measured)<=2,("scrollregion does not enclose measured page",diag)
+            assert app.body.winfo_height()>=app.body.winfo_reqheight(),("clipped page content",diag)
+            if measured>app.canvas.winfo_height()+2:
+                assert high<1,("overflow not scrollable",diag)
+            else:
+                assert high>=.999,("fitting page unexpectedly scrolls",diag)
             if os.environ.get("GUARD_UI_SCREENSHOT"):
                 image=Path(os.environ["GUARD_UI_SCREENSHOT"])
                 subprocess.run(["import","-window","root",str(image.with_name(image.stem+"-compact"+image.suffix))],check=True)

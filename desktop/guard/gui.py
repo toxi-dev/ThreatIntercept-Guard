@@ -37,7 +37,7 @@ class GuardApp:
         self.style.configure("TEntry",fieldbackground=BG,foreground=TEXT,insertcolor=TEXT,bordercolor=BORDER,lightcolor=BG,darkcolor=BG,padding=10)
         self.style.map("TEntry",bordercolor=[("focus",RED)])
         self.style.configure("Vertical.TScrollbar",background=PANEL2,troughcolor=BG,bordercolor=BG,arrowcolor=MUTED,lightcolor=PANEL2,darkcolor=PANEL2)
-        self._bar_running=False;self._layout_job=None;self._resize_job=None
+        self._bar_running=False;self._layout_job=None;self._resize_job=None;self._page_reset=False
         self.mode=tk.StringVar(value="quick");self.privacy=tk.BooleanVar(value=True);self.history_enabled=tk.BooleanVar(value=True)
         self.engine=core.Engine();self.engine_text=tk.StringVar(value="Checking local malware engine…");self.defender_text=tk.StringVar(value="Checking Windows Defender status…" if os.name=="nt" else "Windows Defender is Windows-only");self.state=tk.StringVar(value="Ready")
         self.progress_path=tk.StringVar(value="No active scan");self.counts=core.summary_counter();self.last_summary=None;self.findings={};self.selected_roots=[];self.log_limit=4000
@@ -192,6 +192,7 @@ class GuardApp:
         # instead of exposing an old bottom followed by newly invisible rows.
         old_view=self.canvas.yview()
         at_bottom=old_view[0]>0 and old_view[1]>=.999
+        at_top=old_view[0]<=.001
         def wrap(widget):
             if isinstance(widget,tk.Label):
                 try:
@@ -208,7 +209,10 @@ class GuardApp:
         reqh=self.body.winfo_reqheight()
         self.canvas.itemconfigure(self.body_window,width=width,height=max(height,reqh))
         self.canvas.configure(scrollregion=(0,0,width,max(height,reqh)))
-        if at_bottom:self.canvas.yview_moveto(1)
+        if self._page_reset or at_top:
+            self.canvas.yview_moveto(0)
+            self._page_reset=False
+        elif at_bottom:self.canvas.yview_moveto(1)
         footer_wrap=max(200,width-178)
         if int(self.footer_engine.cget("wraplength"))!=footer_wrap:self.footer_engine.configure(wraplength=footer_wrap)
     def show(self,page):
@@ -223,6 +227,7 @@ class GuardApp:
         self._bar_running=False
         for child in self.body.winfo_children():child.destroy()
         getattr(self,"page_"+page.lower())()
+        self._page_reset=True
         self.canvas.yview_moveto(0)
         self.schedule_layout()
     def card(self,title,subtitle=None,parent=None):
