@@ -50,6 +50,9 @@ New Security centre reports actual live-monitoring state and last local activity
 
 No folder picker is required. With explicitly granted storage and notification permissions, Guard monitors readable shared internal/removable volumes and visible APKs, including initial package inventory. A resumable traversal and bounded watchers inspect accessible locations over time; skipped files, watcher limits and Android private/system exclusions are reported. Automatic quarantine is limited to eligible regular files in ordinary personal shared folders on the same volume; confirmed permanent purge remains off by default and requires explicit user choice. Network shows local aggregate RX/TX and active connection state; optional Usage Access enables Android-reported Wi-Fi/mobile and UID totals. This is not packet interception, firewall or VPN and does not upload data.
 
-## Android 0.1.8 Web protection
+## Android 0.1.9 Web protection
 
 Network → Web Protection checks a pasted hostname or HTTP(S) URL locally against a validated CERT Polska warning list; it never visits that destination or sends it to a service. Explicit Refresh fetches only the known HTTPS source. A match warns, not a match does not establish safety, and the harmless guard-test.invalid verifies the check path. Failed updates retain the previous list; lists older than seven days are clearly marked stale but last validated matches remain available. Native Android-wide DNS/VPN blocking is not implemented. Existing VPN and Private DNS remain untouched. Compatible Browser Guard extension downloads are offered, but Android Firefox compatibility of that extension has not been qualified.
+
+### 0.1.9 update repair
+The application reads its actual installed version code, requests fresh signed release metadata, and shows update availability or a verified current version in More. Network/signature failures are shown explicitly rather than as an up-to-date status.
