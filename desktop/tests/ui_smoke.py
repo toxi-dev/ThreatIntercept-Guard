@@ -67,7 +67,13 @@ def exercise():
                 app.show(name);root.update_idletasks();root.update()
                 app.canvas.yview_moveto(1);root.update_idletasks();root.update()
                 assert app.canvas.yview()[1]>=0.999, (name,app.canvas.yview())
-                assert app.nav["Settings"].winfo_ismapped()
+                assert app.nav[name].winfo_ismapped()
+                # Selected navigation remains physically inside its viewport
+                # even if Windows DPI scales rows taller than available space.
+                nav=app.nav[name]
+                top=app.nav_canvas.winfo_rooty()
+                bottom=top+app.nav_canvas.winfo_height()
+                assert top<=nav.winfo_rooty()+2 and nav.winfo_rooty()+nav.winfo_height()<=bottom+2,(name,nav.winfo_rooty(),top,bottom)
             app.show("Updates");root.update_idletasks();root.update()
             assert app.canvas.yview()[0]==0 and app.canvas.yview()[1]<1
             if os.environ.get("GUARD_UI_SCREENSHOT"):

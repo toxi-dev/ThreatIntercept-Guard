@@ -95,12 +95,26 @@ class GuardApp:
         self.frame(foot,BORDER,height=1).pack(fill="x",pady=(0,10))
         self.label(foot,"●  Private by design",9,GREEN,SIDEBAR,True).pack(anchor="w")
         self.label(foot,f"Version {__version__}",8,MUTED,SIDEBAR).pack(anchor="w",pady=(4,0))
+        # Keep the brand and privacy/version strip pinned. The navigation
+        # itself scrolls independently at small heights or high DPI.
+        nav_view=self.frame(self.sidebar,SIDEBAR);nav_view.pack(fill="both",expand=True)
+        self.style.configure("Nav.Vertical.TScrollbar",background=PANEL2,troughcolor=SIDEBAR,bordercolor=SIDEBAR,arrowcolor=MUTED,lightcolor=PANEL2,darkcolor=PANEL2,arrowsize=9)
+        self.nav_canvas=tk.Canvas(nav_view,bg=SIDEBAR,highlightthickness=0,bd=0,takefocus=1)
+        self.nav_scroll=ttk.Scrollbar(nav_view,orient="vertical",style="Nav.Vertical.TScrollbar",command=self.nav_canvas.yview)
+        self.nav_scroll.pack(side="right",fill="y",padx=(0,2));self.nav_canvas.pack(side="left",fill="both",expand=True)
+        self.nav_canvas.configure(yscrollcommand=self.nav_scroll.set)
+        self.nav_content=self.frame(self.nav_canvas,SIDEBAR)
+        self.nav_window=self.nav_canvas.create_window((0,0),window=self.nav_content,anchor="nw")
+        self.nav_content.bind("<Configure>",self.layout_nav)
+        self.nav_canvas.bind("<Configure>",self.layout_nav)
+        self.nav_canvas.bind("<Prior>",lambda _e:self.nav_canvas.yview_scroll(-1,"pages"))
+        self.nav_canvas.bind("<Next>",lambda _e:self.nav_canvas.yview_scroll(1,"pages"))
         self.nav_rows={};self.nav_marks={};self.nav_images={}
         names={"Overview":"Overview","Web":"Web protection","Link":"Link checker","Monitor":"Live protection","Scan":"Device scan","Results":"Threat findings","Quarantine":"Quarantine","Updates":"Updates","Privacy":"Privacy","History":"Activity","Settings":"Settings"}
         for heading,items in (("DEVICE",("Overview","Monitor","Scan","Results","Quarantine")),("WEB & PRIVACY",("Web","Link","Privacy")),("MANAGE",("Updates","History","Settings"))):
-            self.label(self.sidebar,heading,8,MUTED,SIDEBAR,True).pack(anchor="w",padx=18,pady=(12,3))
+            self.label(self.nav_content,heading,8,MUTED,SIDEBAR,True).pack(anchor="w",padx=18,pady=(12,3))
             for title in items:
-                row=self.frame(self.sidebar,SIDEBAR);row.pack(fill="x",padx=10,pady=1)
+                row=self.frame(self.nav_content,SIDEBAR);row.pack(fill="x",padx=10,pady=1)
                 mark=self.frame(row,SIDEBAR,width=3);mark.pack(side="left",fill="y")
                 self.nav_images[title]=(self.nav_icon(title,MUTED),self.nav_icon(title,TEXT))
                 b=tk.Button(row,text=names[title],image=self.nav_images[title][0],compound="left",bg=SIDEBAR,fg=MUTED,activebackground=PANEL2,activeforeground=TEXT,relief="flat",bd=0,anchor="w",padx=10,pady=5,font=(FONT[0],10),command=lambda t=title:self.show(t),cursor="hand2",highlightthickness=1,highlightbackground=SIDEBAR,highlightcolor=MUTED)
@@ -135,6 +149,11 @@ class GuardApp:
         self.root.bind_all("<Button-4>",self.wheel,add="+")
         self.root.bind_all("<Button-5>",self.wheel,add="+")
         self.root.bind_all("<FocusIn>",self.reveal_focus,add="+")
+    def layout_nav(self,_event=None):
+        width=max(1,self.nav_canvas.winfo_width());height=max(1,self.nav_canvas.winfo_height())
+        required=max(height,self.nav_content.winfo_reqheight())
+        self.nav_canvas.itemconfigure(self.nav_window,width=width,height=required)
+        self.nav_canvas.configure(scrollregion=(0,0,width,required))
     def nav_hover(self,title,entered):
         if self.page!=title:
             self.nav[title].configure(bg=PANEL2 if entered else SIDEBAR)
@@ -143,24 +162,25 @@ class GuardApp:
         w=event.widget
         while w is not None and w!=self.root:
             if isinstance(w,(ttk.Treeview,tk.Text,ttk.Scrollbar)):return
-            if w==self.canvas:
+            if w in (self.canvas,self.nav_canvas):
                 n=-1 if getattr(event,"num",0)==4 or getattr(event,"delta",0)>0 else 1
-                self.canvas.yview_scroll(n*3,"units");return "break"
+                w.yview_scroll(n*3,"units");return "break"
             w=getattr(w,"master",None)
     def reveal_focus(self,event):
         w=event.widget
         if w==self.canvas or not isinstance(w,(tk.Button,ttk.Button,ttk.Entry,ttk.Checkbutton,tk.Radiobutton,ttk.Treeview,tk.Text)):return
         child=w
-        while child is not None and child!=self.body:child=getattr(child,"master",None)
-        if child!=self.body or not self.body.winfo_ismapped():return
-        self.root.after_idle(lambda:self._reveal(w))
-    def _reveal(self,w):
+        while child is not None and child not in (self.body,self.nav_content):child=getattr(child,"master",None)
+        if child is None or not child.winfo_ismapped():return
+        canvas=self.nav_canvas if child==self.nav_content else self.canvas
+        self.root.after_idle(lambda:self._reveal(w,child,canvas))
+    def _reveal(self,w,content,canvas):
         if not w.winfo_exists():return
-        top=w.winfo_rooty()-self.body.winfo_rooty()
-        low=self.canvas.canvasy(0);high=low+self.canvas.winfo_height()
-        extent=max(self.body.winfo_height(),1)
-        if top<low:self.canvas.yview_moveto(max(0,(top-8)/extent))
-        elif top+w.winfo_height()>high:self.canvas.yview_moveto(max(0,(top+w.winfo_height()+8-self.canvas.winfo_height())/extent))
+        top=w.winfo_rooty()-content.winfo_rooty()
+        low=canvas.canvasy(0);high=low+canvas.winfo_height()
+        extent=max(content.winfo_height(),1)
+        if top<low:canvas.yview_moveto(max(0,(top-8)/extent))
+        elif top+w.winfo_height()>high:canvas.yview_moveto(max(0,(top+w.winfo_height()+8-canvas.winfo_height())/extent))
     def schedule_layout(self,_event=None):
         if self._layout_job is None:self._layout_job=self.root.after_idle(self.layout_page)
     def layout_page(self):
@@ -192,6 +212,7 @@ class GuardApp:
         for k,b in self.nav.items():
             b.configure(bg=ACCENT_BG if k==page else SIDEBAR,fg=TEXT if k==page else MUTED,image=self.nav_images[k][k==page],font=(FONT[0],10,"bold" if k==page else "normal"))
             self.nav_marks[k].configure(bg=RED if k==page else SIDEBAR)
+        self.root.after_idle(lambda p=page:self._reveal(self.nav[p],self.nav_content,self.nav_canvas))
         self._bar_running=False
         for child in self.body.winfo_children():child.destroy()
         getattr(self,"page_"+page.lower())()
