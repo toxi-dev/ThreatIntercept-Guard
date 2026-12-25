@@ -1,4 +1,4 @@
-# ThreatIntercept Guard for Android 0.1.13
+# ThreatIntercept Guard for Android 0.1.14
 
 Local-first security inspection and opt-in live protection for Android 8+. Quick scan inspects visible installed APKs. Full scan and live protection cover readable shared storage when the user explicitly grants access; private app data, system partitions and inaccessible files remain outside scope. Foreground protection needs visible notifications, can be stopped at any time, and reports exclusions and stale/pending inspection. There is no root, device-admin, accessibility interception or VPN/TLS interception.
 
@@ -6,7 +6,7 @@ The native app includes local SHA-256 and static inspection, updated research in
 
 ## Current install and use
 
-Download the original-signed Android APK from official GitHub Releases. Android requires consent for the update installer; an update signed with the same original certificate preserves your data. Use Protect to enable readable-storage monitoring and Scan for quick/full/custom inspection. Network provides local aggregate stats and offline link checking. More contains app updates and review controls.
+Download the original-signed Android APK from official GitHub Releases. Android requires consent for the update installer; an update signed with the same original certificate preserves your data. Use Protect to enable readable-storage monitoring and Scan for quick/full/custom inspection. Network provides local aggregate stats and offline link checking. More contains app updates, privacy breach checks and reviewed intelligence. No password, full password hash or scan results leave Guard; an explicit breach check sends only a five-hex-character hash prefix to the provider. You can manually export or import hash-only review packets.
 
 Build with Android SDK 36+, build-tools 36+, JDK 17+ and build.sh. Set ANDROID_JAR for a non-default SDK platform. Use your own keystore for independently built APKs. Never distribute private signing material.
 

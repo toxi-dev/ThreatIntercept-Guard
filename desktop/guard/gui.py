@@ -861,7 +861,7 @@ class GuardApp:
         ttk.Button(row,text="Disable sign-in protection",state="normal" if state in ("enabled","stale") else "disabled",command=lambda:self.set_login_protection(False)).pack(side="left")
         if not info.get("eligible"):self.label(startup,"Use a normal per-user installed copy to enable this feature. Portable or elevated sessions cannot register startup.",9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w",pady=(6,0))
         c=self.card("Data controls");ttk.Checkbutton(c,text="Save only scan summary history locally",variable=self.history_enabled).pack(anchor="w",pady=8)
-        self.label(c,"No cloud reputation lookup, automatic deletion or background kernel scanning. Guard works with your existing operating system protection.",10,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w")
+        self.label(c,"No automatic file upload, unconsented deletion or kernel-level interception. Explicit response choices apply only to eligible files. Guard works alongside your operating-system protection.",10,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w")
         c=self.card("Update and detection sources","ClamAV and Defender use their native update tools. Additional hashes are compared locally; imported feed matches do not authorize quarantine.")
         ttk.Button(c,text="Open update center",command=lambda:self.show("Updates")).pack(anchor="w",pady=(12,0))
         c=self.card("About ThreatIntercept Guard",f"Version {__version__}  •  Local-first endpoint security and device monitoring. Application updates verify the publisher signature and package SHA-256. Windows installers run only after your approval.")

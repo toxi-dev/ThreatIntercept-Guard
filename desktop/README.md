@@ -1,4 +1,4 @@
-# ThreatIntercept Guard 0.3.8
+# ThreatIntercept Guard 0.3.9
 
 0.3.1 redesign: native security centre with live protection status, quick/full/custom scan shortcuts, separated last-scan metrics and grouped security modules. No engine, monitoring, quarantine or permission defaults changed.
 
@@ -6,7 +6,7 @@ A fully open-source, local-first endpoint scanner for Windows and Linux. Guard r
 
 ## Run
 
-- **Windows x64 installer (recommended):** download and run the verified `ThreatIntercept-Guard-0.3.8-Windows-x64-Setup.exe`. The current-user installation adds Guard to the Start menu and Windows installed apps. Uninstall preserves your Guard settings and quarantine. No Windows Authenticode signature is claimed. Verify the publisher-signed manifest and SHA-256; keep Defender enabled.
+- **Windows x64 installer (recommended):** download and run the verified `ThreatIntercept-Guard-0.3.9-Windows-x64-Setup.exe`. The current-user installation adds Guard to the Start menu and Windows installed apps. Uninstall preserves your Guard settings and quarantine. No Windows Authenticode signature is claimed. Verify the publisher-signed manifest and SHA-256; keep Defender enabled.
 - **Windows x64 standalone (optional):** extract the entire release archive and double-click `ThreatInterceptGuard.exe`; the `CLI` subfolder contains the terminal app. The standalone runtime is bundled; no Python or administrator privileges needed for basic scans. Unsigned Windows packages may display an unknown-publisher warning. Verify the signed official release manifest and package SHA-256 before use. Do not disable your existing antivirus.
 - **Linux x64 standalone:** extract the entire release archive and run `./ThreatInterceptGuard`. The native package is built on Ubuntu 24.04/glibc 2.39. A working X11/XWayland environment is required. Older glibc distributions and ARM should use the portable source package instead. Native CLI: `CLI/ThreatInterceptGuardCLI`.
 - **Linux portable source:** extract and run `./launch-guard.sh`; requires Python >=3.10 and Tk (`python3-tk` on Debian/Ubuntu). `./install-linux.sh` adds a per-user app-menu entry without root privileges. Windows source users can run `Launch Guard.cmd` with Python and Tk installed.
@@ -49,7 +49,7 @@ A version string alone is not protection: Guard only reports its signature engin
 
 ## Application updates
 
-Updates page contacts the official `toxi-dev/ThreatIntercept-Guard` GitHub release channel only when you click Check for updates. Guard pins the publisher's RSA-3072 public key (DER SHA-256 `9a774eb3401966e5ceab3dbd112dae2b893539da175466e01b968d69e6a889cf`). It verifies SHA-256/PKCS#1 v1.5 signatures of exact UTF-8 manifest payload bytes, strict schema, expected platform, monotonic version/code, exact official GitHub asset URL and signed size/digest. Downloads are streamed to a unique temporary file, verified again on disk, then published without overwriting existing files. On Windows x64, choose Download & install: Guard asks for consent, stops live monitoring safely when necessary, downloads the exact signed Setup EXE into managed private storage, verifies it again while protected against write/delete races, starts the visible installer and closes. The installer upgrades the current-user application and reopens Guard. Enable live monitoring again after restart; existing Microsoft Defender and user profile remain unchanged. No elevation or silent consent bypass. For Linux or a portable archive, extract the verified new package and start it. The manifest channel must actually be published by the maintainer; missing/unavailable/invalid responses are shown as errors, not as “up to date.”
+Updates contacts the official `toxi-dev/ThreatIntercept-Guard` GitHub release channel on explicit Check for updates or if you enable periodic signed checks. Guard pins the publisher's RSA-3072 public key (DER SHA-256 `9a774eb3401966e5ceab3dbd112dae2b893539da175466e01b968d69e6a889cf`). It verifies SHA-256/PKCS#1 v1.5 signatures of exact UTF-8 manifest payload bytes, strict schema, expected platform, monotonic version/code, exact official GitHub asset URL and signed size/digest. Downloads are streamed to a unique temporary file, verified again on disk, then published without overwriting existing files. On Windows x64, choose Download & install: Guard asks for consent, stops live monitoring safely when necessary, downloads the exact signed Setup EXE into managed private storage, verifies it again while protected against write/delete races, starts the visible installer and closes. The installer upgrades the current-user application and reopens Guard. Enable live monitoring again after restart; existing Microsoft Defender and user profile remain unchanged. No elevation or silent consent bypass. For Linux or a portable archive, extract the verified new package and start it. The manifest channel must actually be published by the maintainer; missing/unavailable/invalid responses are shown as errors, not as “up to date.”
 
 Linux x64 official binary release assumes glibc 2.39 or newer until older systems are qualified. Portable/ARM users should select the corresponding source package manually.
 
@@ -119,7 +119,7 @@ Use the Link checker page to inspect destinations and note suspicious URL charac
 
 ## 0.3.7 interface refresh
 
-Updated native desktop navigation, typography and visual hierarchy. The existing managed engine, scoped monitoring, quarantine and signed updater remain available. No change to scan coverage is claimed from the UI redesign.
+Updated native desktop navigation, typography and visual hierarchy. The existing managed engine, scoped monitoring, quarantine and signed updater remain available. Visual changes alone do not add detection coverage.
 
 Manual Windows setup/uninstall refuse to proceed while Guard holds its live-monitor application mutex. Reopen Guard, stop protection and wait until the worker has exited, then close all Guard windows and retry. The in-app installer requests a safe monitor stop and waits for the lifetime lock before download/handoff. The Linux per-user installer similarly refuses active monitoring; versioned files and local profile/alert/quarantine data remain intact. Always stop background protection before replacing/removing portable files yourself.
 
@@ -164,3 +164,5 @@ CLI from an installed application: 'login-status', 'login-enable --confirm',
 'login-disable --confirm'. The Linux launcher and Windows GUI recognize a
 fixed login invocation; running it without the matching active registration
 does not start protection.
+
+Review database: export or copy selected hash-only records after explicit consent, sign into the private ThreatIntercept dashboard, and submit for human review. Approved context packets can be downloaded and imported into Guard; no unreviewed claims or imported records grant quarantine/deletion authority. The dashboard neither receives automatic telemetry nor publishes an enforcement feed.
