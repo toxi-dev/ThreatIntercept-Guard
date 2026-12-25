@@ -14,7 +14,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 export PYINSTALLER_CONFIG_DIR="$work/cache"
 common=(--noconfirm --clean --onedir --noupx --distpath "$work/dist" --workpath "$work/work" --specpath "$work/spec")
-"$PY" -m PyInstaller "${common[@]}" --name ThreatInterceptGuard --add-data "guard/assets:guard/assets" Guard.pyw
+"$PY" -m PyInstaller "${common[@]}" --name ThreatInterceptGuard --add-data "$PWD/guard/assets:guard/assets" Guard.pyw
 "$PY" -m PyInstaller "${common[@]}" --name ThreatInterceptGuardCLI GuardCLI.py
 folder="$work/ThreatIntercept-Guard-0.3.1-Linux-x64"
 mkdir -p "$folder/CLI" "$folder/licenses"
@@ -36,7 +36,7 @@ for pkg in python3.12 libpython3.12-stdlib libpython3.12-minimal libpython3.12t6
   [ ! -f "/usr/share/doc/$pkg/copyright" ] || cp -L "/usr/share/doc/$pkg/copyright" "$folder/licenses/$pkg.txt"
 done
 find "$folder" -type f -name '*.so*' -print0 | while IFS= read -r -d '' so; do
-  name="$(basename "$so")"; match="$(ldconfig -p | awk -v n="$name" '$1==n {print $NF;exit}')"
+  name="$(basename "$so")"; match="$(ldconfig -p | awk -v n="$name" '$1==n && !found {found=$NF} END {if(found)print found}')"
   [ -n "$match" ] || continue
   pkg="$(dpkg-query -S "$match" 2>/dev/null | head -1 | cut -d: -f1 || true)"
   if [ -n "$pkg" ] && [ -f "/usr/share/doc/$pkg/copyright" ]; then cp -L "/usr/share/doc/$pkg/copyright" "$folder/licenses/$pkg.txt"; fi
