@@ -93,12 +93,22 @@ jobs:
           root=capture('protect-confirm');assert tap(root,'TURN ON') or tap(root,'Turn on'),labels(root)
           time.sleep(3)
           root=capture('protect-running')
-          assert 'Stop protection' in labels(root),labels(root)
+          assert any(x in labels(root) for x in ('Initial or pending inspection','Monitoring with exclusions','Accessible storage monitoring','Waiting for inspection progress')),labels(root)
           running=subprocess.check_output(['adb','shell','dumpsys','activity','services','org.threatintercept.guard'],text=True)
           assert 'ProtectionService' in running and 'isForeground=true' in running,running
-          assert tap(root,'Stop protection'),labels(root)
-          time.sleep(2)
-          root=capture('protect-stopped');assert 'Turn on protection' in labels(root),labels(root)
+          for attempt in range(5):
+           root=capture('protect-running-scroll')
+           if tap(root,'Stop protection'):break
+           subprocess.run(['adb','shell','input','swipe','500','1750','500','800','350'],check=True);time.sleep(1)
+          else:raise AssertionError('No stop protection button')
+          time.sleep(3)
+          for attempt in range(4):
+           root=capture('protect-stopped')
+           if 'Turn on protection' in labels(root):break
+           subprocess.run(['adb','shell','input','swipe','500','1750','500','800','350'],check=True);time.sleep(1)
+          else:raise AssertionError('Protection did not stop')
+          running=subprocess.check_output(['adb','shell','dumpsys','activity','services','org.threatintercept.guard'],text=True)
+          assert 'isForeground=true' not in running,running
           assert tap(root,'Network')
           root=capture('network');assert 'Network' in labels(root),labels(root)
           assert 'Check link without visiting' in labels(root),labels(root)
