@@ -97,7 +97,7 @@ jobs:
            if tap(root,'Toggle daily refresh (Wi-Fi / unmetered)'):break
            subprocess.run(['adb','shell','input','swipe','500','1800','500','1200','350'],check=True);time.sleep(1);root=capture('refresh-scroll')
           else:raise AssertionError('No automatic refresh switch')
-          root=capture('refresh-offer');assert tap(root,'Wait'),labels(root)
+          root=capture('refresh-offer');assert tap(root,'WAIT'),labels(root)
           jobs=subprocess.check_output(['adb','shell','dumpsys','jobscheduler'],text=True)
           assert 'org.threatintercept.guard/.WebRefreshJob' in jobs
           root=capture('refresh-enabled');assert any(x and 'Automatic refresh enabled' in x for x in labels(root)),labels(root)
