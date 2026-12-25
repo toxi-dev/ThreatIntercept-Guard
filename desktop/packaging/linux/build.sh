@@ -13,6 +13,7 @@ mkdir -p release-output
 GUARD_UI_SCREENSHOT="$PWD/release-output/Guard-0.3.8-desktop.png" xvfb-run -a -s '-screen 0 1280x900x24' "$PY" tests/ui_smoke.py
 xvfb-run -a -s '-screen 0 1280x900x24' "$PY" tests/reviewed_ui_smoke.py
 xvfb-run -a -s '-screen 0 1280x900x24' "$PY" -m unittest discover -s tests -p test_process_page.py
+xvfb-run -a -s '-screen 0 1280x900x24' "$PY" tests/posture_ui_smoke.py
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 export PYINSTALLER_CONFIG_DIR="$work/cache"

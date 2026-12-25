@@ -21,7 +21,7 @@ def exercise():
             root.geometry("1250x830+0+0");root.update_idletasks();root.update()
             assert app.overview_head.cget("text")=="Live protection is off"
             assert app.overview_metrics[0].cget("text")=="—"
-            assert len(app.nav)==13
+            assert len(app.nav)==14
             assert app.overview_shield.winfo_ismapped()
             assert not app.auto_update.enabled.get()
             # These are actual ttk controls, not mockups/canvas hitboxes.
@@ -147,7 +147,7 @@ def exercise():
                 main_image=Path(os.environ["GUARD_UI_SCREENSHOT"])
                 subprocess.run(["import","-window","root",str(main_image)],check=True)
                 # Screenshot multiple real feature surfaces, not just overview.
-                for page in ("Monitor","Scan","Processes","Web","Breach","Updates"):
+                for page in ("Monitor","Scan","Processes","Health","Web","Breach","Updates"):
                     app.show(page)
                     for _ in range(3):root.update_idletasks();root.update()
                     image=main_image.with_name(main_image.stem+"-"+page.lower()+main_image.suffix)

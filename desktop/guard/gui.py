@@ -147,6 +147,7 @@ class GuardApp:
             "Quarantine":[[(2,5),(16,5),(16,16),(2,16),(2,5)],[(1,2),(17,2),(17,5),(1,5),(1,2)],[(7,9),(11,9)]],
             "Web":[[(9,1),(14,3),(17,9),(14,15),(9,17),(4,15),(1,9),(4,3),(9,1)],[(9,1),(6,5),(6,13),(9,17)],[(9,1),(12,5),(12,13),(9,17)],[(2,9),(16,9)]],
             "Link":[[(8,5),(11,2),(15,2),(16,4),(16,7),(12,11)],[(6,7),(2,11),(2,14),(4,16),(7,16),(10,13)],[(6,12),(12,6)]],
+            "Health":[[(3,9),(6,9),(8,4),(10,13),(12,9),(16,9)],[(3,3),(16,3),(16,16),(3,16),(3,3)]],
             "Processes":[[(2,9),(5,9),(7,4),(10,14),(12,9),(17,9)]],
             "Breach":[[(6,2),(11,2),(14,5),(14,9),(11,12),(6,12),(3,9),(3,5),(6,2)],[(11,12),(16,17)],[(6,6),(10,6)],[(6,9),(10,9)]],
             "Privacy":[[(2,7),(16,7),(16,16),(2,16),(2,7)],[(5,7),(5,4),(7,2),(11,2),(13,4),(13,7)],[(9,10),(9,13)]],
@@ -195,8 +196,8 @@ class GuardApp:
         self.nav_canvas.bind("<Prior>",lambda _e:self.nav_canvas.yview_scroll(-1,"pages"))
         self.nav_canvas.bind("<Next>",lambda _e:self.nav_canvas.yview_scroll(1,"pages"))
         self.nav_rows={};self.nav_marks={};self.nav_images={}
-        names={"Overview":"Overview","Web":"Web protection","Link":"Link checker","Breach":"Breach check","Processes":"Process activity","Monitor":"Live protection","Scan":"Device scan","Results":"Threat findings","Quarantine":"Quarantine","Updates":"Updates","Privacy":"Privacy","History":"Activity","Settings":"Settings"}
-        for heading,items in (("DEVICE",("Overview","Monitor","Scan","Processes","Results","Quarantine")),("WEB & PRIVACY",("Web","Link","Breach","Privacy")),("MANAGE",("Updates","History","Settings"))):
+        names={"Overview":"Overview","Web":"Web protection","Link":"Link checker","Breach":"Breach check","Processes":"Process activity","Health":"Device health","Monitor":"Live protection","Scan":"Device scan","Results":"Threat findings","Quarantine":"Quarantine","Updates":"Updates","Privacy":"Privacy","History":"Activity","Settings":"Settings"}
+        for heading,items in (("DEVICE",("Overview","Monitor","Scan","Processes","Health","Results","Quarantine")),("WEB & PRIVACY",("Web","Link","Breach","Privacy")),("MANAGE",("Updates","History","Settings"))):
             self.label(self.nav_content,heading,8,MUTED,SIDEBAR,True).pack(anchor="w",padx=18,pady=(12,3))
             for title in items:
                 row=self.frame(self.nav_content,SIDEBAR);row.pack(fill="x",padx=9,pady=1)
@@ -309,8 +310,8 @@ class GuardApp:
         if int(self.footer_engine.cget("wraplength"))!=footer_wrap:self.footer_engine.configure(wraplength=footer_wrap)
     def show(self,page):
         self.page=page
-        self.header.configure(text={"Overview":"Security centre","Web":"Web protection","Link":"Link checker","Breach":"Breach check","Processes":"Process activity","Monitor":"Live protection","Scan":"Scan centre","Results":"Threat findings","History":"Activity"}.get(page,page))
-        group="DEVICE" if page in ("Overview","Monitor","Scan","Processes","Results","Quarantine") else "WEB & PRIVACY" if page in ("Web","Link","Breach","Privacy") else "MANAGE"
+        self.header.configure(text={"Overview":"Security centre","Web":"Web protection","Link":"Link checker","Breach":"Breach check","Processes":"Process activity","Health":"Device health","Monitor":"Live protection","Scan":"Scan centre","Results":"Threat findings","History":"Activity"}.get(page,page))
+        group="DEVICE" if page in ("Overview","Monitor","Scan","Processes","Health","Results","Quarantine") else "WEB & PRIVACY" if page in ("Web","Link","Breach","Privacy") else "MANAGE"
         self.eyebrow.configure(text="SECURITY  /  "+group)
         for k,b in self.nav.items():
             b.configure(style="Selected.Nav.TButton" if k==page else "Nav.TButton",image=self.nav_images[k][k==page])
@@ -335,6 +336,9 @@ class GuardApp:
         vertical.pack(side="right",fill="y");horizontal.pack(side="bottom",fill="x");table.pack(side="left",fill="both",expand=True)
         table.configure(yscrollcommand=vertical.set,xscrollcommand=horizontal.set)
         return table
+    def page_health(self):
+        from . import posture_page
+        posture_page.show(self)
     def page_processes(self):
         from . import process_page
         process_page.show(self)
@@ -485,6 +489,8 @@ class GuardApp:
         module("Process activity",self.overview_process,"Inspect executable hashes and measured process changes.","Inspect","Processes","Processes")
         self.overview_breach=tk.StringVar(value="On-demand, private lookup")
         module("Breach check",self.overview_breach,"Find password exposure without transmitting the password.","Check","Breach","Breach")
+        self.overview_device_health=tk.StringVar(value="Read-only security posture")
+        module("Device health",self.overview_device_health,"Inspect firewall, encryption and operating-system protection.","Review","Health","Health")
         if os.name=="nt":
             tk.Label(self.body,textvariable=self.defender_text,bg=BG,fg=MUTED,font=(FONT[0],9),anchor="w",wraplength=800,justify="left").pack(fill="x",pady=(0,3))
             ttk.Button(self.body,text="Refresh Defender status",command=self.refresh_defender_status).pack(anchor="w",pady=(2,6))
