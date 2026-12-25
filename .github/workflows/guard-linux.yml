@@ -45,7 +45,13 @@ jobs:
           with tempfile.TemporaryDirectory(prefix="guard-full-definition-qa-") as tmp:
               core.STATE=Path(tmp)/"state"
               assert not core.elevated()
-              result=managed_engine.setup(threading.Event(),lambda progress: print(progress,flush=True))
+              try:
+                  result=managed_engine.setup(threading.Event(),lambda progress: print(progress,flush=True))
+              except Exception:
+                  d=managed_engine.database_dir()
+                  if d.exists():
+                      print("Vendor database directory members:",[(x.name,x.stat().st_size,"directory" if x.is_dir() else "file") for x in d.iterdir()],flush=True)
+                  raise
               print(result,flush=True)
               assert managed_engine.defs_available()
               assert managed_engine.engine() is not None
