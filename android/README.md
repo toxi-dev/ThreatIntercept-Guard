@@ -1,4 +1,4 @@
-# ThreatIntercept Guard for Android 0.1.14
+# ThreatIntercept Guard for Android 0.1.15
 
 Local-first security inspection and opt-in live protection for Android 8+. Quick scan inspects visible installed APKs. Full scan and live protection cover readable shared storage when the user explicitly grants access; private app data, system partitions and inaccessible files remain outside scope. Foreground protection needs visible notifications, can be stopped at any time, and reports exclusions and stale/pending inspection. There is no root, device-admin, accessibility interception or VPN/TLS interception.
 
