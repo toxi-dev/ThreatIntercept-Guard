@@ -16,7 +16,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: ThreatIntercept-Guard-0.3.2-Linux-x64-qualified
+          name: ThreatIntercept-Guard-0.3.3-Linux-x64-qualified
           path: desktop/release-output/*
           if-no-files-found: error
           compression-level: 0

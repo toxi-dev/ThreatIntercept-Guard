@@ -29,6 +29,11 @@ def exercise():
             for name in app.nav:
                 app.show(name);root.update_idletasks();root.update()
                 assert app.page==name and app.body.winfo_children(),name
+            app.show("Web")
+            assert not app.web_auto.get()
+            with patch.object(app,"refresh_web_feed") as refresh:
+                app.web_auto.set(True);app.toggle_web_auto();app.refresh_web_status();refresh.assert_called_once()
+                app.web_auto.set(False);app.toggle_web_auto()
             app.show("Overview");root.update_idletasks();root.update()
             if os.environ.get("GUARD_UI_SCREENSHOT"):
                 subprocess.run(["import","-window","root",os.environ["GUARD_UI_SCREENSHOT"]],check=True)

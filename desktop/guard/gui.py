@@ -34,7 +34,7 @@ class GuardApp:
         self.queue=queue.Queue(maxsize=256);self.cancel=threading.Event();self.worker=None;self.page=None;self.scan_running=False;self.update_running=False;self.closed=False;self.row_map={}
         self.nav={};self.release=None;self.update_status=tk.StringVar(value="Not checked yet");self.update_progress=tk.StringVar(value="");self.last_action=tk.StringVar(value="No recent update");self.engine_available=False;self.defender_available=False;self.update_kind=""
         self.monitor_running=False;self.monitor_cancel=threading.Event();self.monitor_roots=[];self.monitor_policy=tk.StringVar(value="notify");self.monitor_review=tk.BooleanVar(value=False);self.monitor_native=tk.BooleanVar(value=True);self.monitor_status=tk.StringVar(value="Folder monitoring off");self.monitor_detail=tk.StringVar(value="Choose folders to start monitoring.");self.monitor_notice=tk.StringVar(value="");self.monitor_alerts=monitor.read_alerts();self.monitor_events=0
-        self.web_store=web.ListStore(Path.home()/".threatintercept-guard"/"web-domains.txt");self.web_proxy=None;self.web_busy=False;self.web_last_block=0;self.web_bell=0.;self.web_footer=tk.StringVar(value="Web DNS proxy off");self.web_status=tk.StringVar(value="Local DNS proxy off");self.web_ip=tk.StringVar();self.web_name=tk.StringVar()
+        self.web_store=web.ListStore(Path.home()/".threatintercept-guard"/"web-domains.txt");self.web_proxy=None;self.web_busy=False;self.web_auto=tk.BooleanVar(value=False);self.web_next=0.;self.web_last_block=0;self.web_bell=0.;self.web_footer=tk.StringVar(value="Web DNS proxy off");self.web_status=tk.StringVar(value="Local DNS proxy off");self.web_ip=tk.StringVar();self.web_name=tk.StringVar()
         self.create_shell()
         self.show("Overview")
         root.protocol("WM_DELETE_WINDOW",self.on_close)
@@ -94,6 +94,7 @@ class GuardApp:
         self.label(c,"Feed: CERT Polska Warning List").pack(anchor="w",pady=6)
         self.web_label=self.label(c,"",wraplength=725,justify="left");self.web_label.pack(anchor="w")
         ttk.Button(c,text="Refresh threat list",command=self.refresh_web_feed).pack(anchor="w",pady=6)
+        ttk.Checkbutton(c,text="Refresh automatically while Guard is open",variable=self.web_auto,command=self.toggle_web_auto).pack(anchor="w",pady=4)
         self.label(c,"Existing DNS-over-TLS resolver IP (IPv4 or IPv6)").pack(anchor="w")
         ttk.Entry(c,textvariable=self.web_ip,width=46).pack(anchor="w",pady=3)
         self.label(c,"Resolver TLS hostname (must match its certificate)").pack(anchor="w")
@@ -103,9 +104,14 @@ class GuardApp:
         ttk.Button(controls,text="Stop proxy",command=self.stop_web).pack(side="left")
         self.label(c,textvariable=self.web_status,wraplength=730,justify="left").pack(anchor="w")
         self.refresh_web_status()
+    def toggle_web_auto(self):
+        if self.web_auto.get():
+            self.web_next=time.monotonic()
+            self.web_status.set("Automatic refresh enabled while Guard remains open.")
+        else:self.web_status.set("Automatic refresh off.")
     def refresh_web_feed(self):
         if self.web_busy:return
-        self.web_busy=True;self.web_status.set("Fetching and validating feed over HTTPS…")
+        self.web_busy=True;self.web_next=time.monotonic()+86400;self.web_status.set("Fetching and validating feed over HTTPS…")
         def run():
             try:result=f"Validated {self.web_store.update():,} domains."
             except Exception as e:result=f"Update failed; previous list retained: {e}"
@@ -122,6 +128,7 @@ class GuardApp:
         if self.web_proxy:self.web_proxy.close();self.web_proxy=None
         self.web_status.set("Local DNS proxy off")
     def refresh_web_status(self):
+        if self.web_auto.get() and not self.web_busy and time.monotonic()>=self.web_next:self.refresh_web_feed()
         if self.web_proxy:
             r=self.web_proxy.resolver
             self.web_footer.set(f"Web DNS: {r.blocked:,} blocked • "+("current list" if self.web_store.ready() else "LIST STALE"))
@@ -531,7 +538,7 @@ class GuardApp:
             except queue.Empty:break
             typ=q[0]
             if typ=="web_feed":
-                self.web_busy=False;self.web_status.set(q[1])
+                self.web_busy=False;self.web_status.set(q[1]);self.web_next=time.monotonic()+(3600 if q[1].startswith("Update failed") else 86400)
             elif typ=="engine":
                 self.engine=q[1];self.engine_available=bool(self.engine.version);self.engine_text.set(self.engine.name+("  ·  "+self.engine.version if self.engine.version else "  ·  Install ClamAV for broad signature scanning"))
             elif typ=="defender_status":

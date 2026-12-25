@@ -1,4 +1,4 @@
-# ThreatIntercept Guard 0.3.2
+# ThreatIntercept Guard 0.3.3
 
 0.3.1 redesign: native security centre with live protection status, quick/full/custom scan shortcuts, separated last-scan metrics and grouped security modules. No engine, monitoring, quarantine or permission defaults changed.
 
@@ -95,3 +95,6 @@ Browser Guard uses opt-in local blocking in compatible Firefox and Chromium brow
 The optional local DNS proxy is OFF by default. Refresh the CERT Polska Warning List, enter the IP and exact certificate hostname of an existing trusted DNS-over-TLS resolver, then start. Listening only on 127.0.0.1:5354 (UDP/TCP). Explicitly configure a compatible DNS client to use that address; it never alters system DNS, firewall or VPN. Allowed DNS messages go through certificate-verified TLS on port 853 only, with no plaintext fallback. The proxy responds REFUSED to listed domain/subdomain lookups, SERVFAIL if upstream TLS/response verification fails, and displays aggregate blocked/forwarded/errors counts. A harmless test domain guard-test.invalid is blocked without upstream traffic. Seven-day-old lists are marked stale; last validated list remains active for running proxy until refreshed; no-match does not establish safety. Apps using other DNS resolvers (including their own DoH) or IP addresses bypass the proxy. This is DNS-domain filtering, not content analysis, HTTPS inspection, network firewall, or full device web coverage. No destinations or URLs logged; the resolver necessarily receives allowed DNS requests. Closing Guard stops the local service.
 
 The bundled Public Suffix List is MPL-2.0 data from https://publicsuffix.org/list/public_suffix_list.dat, license in guard/assets/PSL-MPL-2.0.txt. CERT Polska list: https://hole.cert.pl/domains/ (limited phishing/abuse scope; not comprehensive). Lists validated and saved atomically; failed updates retain previous data.
+
+## 0.3.3 scheduled web feed updates
+Optional while-open auto-refresh, every 24h after success and retry after an hour on failure, with last-known-good retention. It does not change any network configuration or upload browsing data.
