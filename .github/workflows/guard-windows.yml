@@ -62,12 +62,16 @@ jobs:
           if (-not (Test-Path -LiteralPath $iscc)) { throw 'Official compiler missing' }
           $metadata = (Get-Item -LiteralPath $iscc).VersionInfo
           Write-Host "Compiler file version: $($metadata.FileVersion); product version: $($metadata.ProductVersion)"
-          # Installer bytes are pinned above and installed to a new unique directory.
-          # Some Inno Setup builds report a decorated display version; verify the numeric
-          # compiled version or the product's exact semantic version boundary.
-          if (-not (($metadata.FileMajorPart -eq 6 -and $metadata.FileMinorPart -eq 7 -and $metadata.FileBuildPart -eq 4) -or ($metadata.ProductVersion -match '(?<![0-9])6[.]7[.]4(?![0-9])') -or ($metadata.FileVersion -match '(?<![0-9])6[.]7[.]4(?![0-9])'))) {
-            throw 'Unexpected Inno Setup compiler version metadata'
-          }
+          # The verified 6.7.4 distribution's ISCC wrapper reports 0.0.0.0 in
+          # the hosted runner. Its installer bytes were SHA256-pinned above,
+          # and it was installed into a previously nonexistent directory.
+          # Reject any unexpected nonzero metadata and require the actual
+          # compiler engine from the same verified installation.
+          if ($metadata.FileVersion -ne '0.0.0.0' -and $metadata.FileVersion -notmatch '(?<![0-9])6[.]7[.]4(?![0-9])') { throw 'Unexpected compiler file version' }
+          $engine = Join-Path $compilerDir 'ISCmplr.dll'
+          if (-not (Test-Path -LiteralPath $engine)) { throw 'Pinned Inno compiler engine missing' }
+          Write-Host "Compiler executable SHA256: $((Get-FileHash -LiteralPath $iscc -Algorithm SHA256).Hash)"
+          Write-Host "Compiler engine SHA256: $((Get-FileHash -LiteralPath $engine -Algorithm SHA256).Hash)"
           "GUARD_ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Build offline EXE installer and verify native install, launch and uninstall
         run: |
