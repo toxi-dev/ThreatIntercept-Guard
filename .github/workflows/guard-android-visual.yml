@@ -5,6 +5,8 @@ permissions:
   contents: read
 jobs:
   visual:
+    permissions:
+      contents: write # Read private draft asset before public release; no repository write step.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -29,12 +31,15 @@ jobs:
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           printf '%s\n' "$SDK/cmdline-tools/latest/bin" "$SDK/platform-tools" "$SDK/emulator" >> "$GITHUB_PATH"
-      - name: Install exact published APK and inspect real native screens
+      - name: Install exact candidate APK and inspect real native screens
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           mkdir -p screens
-          curl -fsSL --retry 2 -o "$RUNNER_TEMP/guard.apk" https://github.com/toxi-dev/ThreatIntercept-Guard/releases/download/android-v0.1.8/ThreatIntercept-Guard-Android-0.1.8.apk
-          echo "389e4e49ca7c5c7f5f4fbf468966c5db146ac140364627b4c16a6f94d24ed79c  $RUNNER_TEMP/guard.apk" | sha256sum -c
+          gh release download android-v0.1.10 --repo toxi-dev/ThreatIntercept-Guard --pattern ThreatIntercept-Guard-Android-0.1.10.apk --output "$RUNNER_TEMP/guard.apk"
+          unset GH_TOKEN
+          echo "36dfa4521ca9ff4a2d8499c3d7e7b7552ccd39f0f39a6870a14c86c3ea675beb  $RUNNER_TEMP/guard.apk" | sha256sum -c
           echo no | avdmanager create avd --force --name guard-qa --package 'system-images;android-35;google_apis;x86_64' --device pixel_6
           emulator -avd guard-qa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 2048 > screens/emulator.log 2>&1 &
           timeout 300 adb wait-for-device
@@ -48,7 +53,11 @@ jobs:
           adb shell settings put global animator_duration_scale 0
           sleep 20
           adb shell am force-stop com.google.android.apps.nexuslauncher || true
-          adb install "$RUNNER_TEMP/guard.apk"
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/guard-prev.apk" https://github.com/toxi-dev/ThreatIntercept-Guard/releases/download/android-v0.1.9/ThreatIntercept-Guard-Android-0.1.9.apk
+          echo "31527f7d925e588565b4924b3176a338dbed40f4a0559f75144e72ef7049622c  $RUNNER_TEMP/guard-prev.apk" | sha256sum -c
+          adb install "$RUNNER_TEMP/guard-prev.apk"
+          adb install -r "$RUNNER_TEMP/guard.apk"
+          adb shell dumpsys package org.threatintercept.guard | grep 'versionCode=11 ' 
           adb shell am start -W -n org.threatintercept.guard/.MainActivity
           sleep 5
           cat > /tmp/ui.py <<'PY'
@@ -84,9 +93,23 @@ jobs:
           subprocess.run(['adb','shell','input','keyevent','4'],check=True);time.sleep(2)
           assert tap(capture('web-input'),'Check link without visiting')
           root=capture('web-result');assert any(x and 'Test domain detected' in x for x in labels(root)),labels(root)
+          for attempt in range(3):
+           if tap(root,'Toggle daily refresh (Wi-Fi / unmetered)'):break
+           subprocess.run(['adb','shell','input','swipe','500','1800','500','1200','350'],check=True);time.sleep(1);root=capture('refresh-scroll')
+          else:raise AssertionError('No automatic refresh switch')
+          root=capture('refresh-offer');assert tap(root,'Wait'),labels(root)
+          jobs=subprocess.check_output(['adb','shell','dumpsys','jobscheduler'],text=True)
+          assert 'org.threatintercept.guard/.WebRefreshJob' in jobs
+          root=capture('refresh-enabled');assert any(x and 'Automatic refresh enabled' in x for x in labels(root)),labels(root)
+          assert tap(root,'Toggle daily refresh (Wi-Fi / unmetered)')
+          root=capture('refresh-disabled')
+          assert any(x and 'Automatic refresh off' in x for x in labels(root)),labels(root)
           assert tap(root,'Scan')
           root=capture('scan');assert 'Scan centre' in labels(root),labels(root)
-          print('PASS: original signed APK native Android launch, protection and network screens, scan navigation')
+          subprocess.run(['adb','shell','am','start','-W','-a','android.intent.action.SEND','-t','text/plain','--es','android.intent.extra.TEXT','https://guard-test.invalid','-n','org.threatintercept.guard/.LinkCheckActivity'],check=True);time.sleep(3)
+          root=capture('shared-link');assert any(x and 'Test domain detected' in x for x in labels(root)),labels(root)
+          assert any(x and 'not opened or uploaded' in x for x in labels(root)),labels(root)
+          print('PASS: native launch, scanner navigation, network checker and explicit shared link entrypoint')
           PY
           python3 /tmp/ui.py
           adb shell pidof org.threatintercept.guard

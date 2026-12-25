@@ -56,3 +56,6 @@ Network → Web Protection checks a pasted hostname or HTTP(S) URL locally again
 
 ### 0.1.9 update repair
 The application reads its actual installed version code, requests fresh signed release metadata, and shows update availability or a verified current version in More. Network/signature failures are shown explicitly rather than as an up-to-date status.
+
+## 0.1.10 link sharing and feed refresh
+Share a single text URL to Check link with Guard: local analysis only, nothing opened or sent. Use Network → Web Protection to opt into Android JobScheduler daily refresh, only on unmetered connections and when battery is not low. Android schedules execution opportunistically; the non-persisted job stops at reboot or force-stop and restores its opted-in schedule when Guard next opens; enabling with an empty/stale list offers an immediate manual refresh. Manual refresh and local checks continue to work. Prior validated list retained on errors. No device-wide traffic interception.

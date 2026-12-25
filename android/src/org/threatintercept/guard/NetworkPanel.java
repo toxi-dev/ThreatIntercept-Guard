@@ -86,6 +86,9 @@ final class NetworkPanel implements AutoCloseable {
         web=new WebCheckPanel(a,webStatus,address);
         button(webCard,"Check link without visiting",true,web::check);
         button(webCard,"Refresh threat list",false,web::refresh);
+        TextView auto=label(webCard,web.autoStatus(),13,MUTED,false);
+        button(webCard,"Toggle daily refresh (Wi-Fi / unmetered)",false,()->{web.toggleAuto();auto.setText(web.autoStatus());});
+        label(webCard,"Share a suspicious URL from any app to Guard to check it without visiting.",13,MUTED,false);
         label(webCard,"Live blocking: use a compatible Browser Guard extension. Android Firefox support is not verified. Guard does not provide Android-wide web blocking in this version.",13,MUTED,false);
         button(webCard,"Browser Guard downloads",false,web::openBrowserGuard);
         LinearLayout live=panel(parent,"DEVICE TRAFFIC",TEAL);
