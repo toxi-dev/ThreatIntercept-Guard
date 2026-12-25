@@ -4,7 +4,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog, font as tkfont
 import queue, threading, json, time, os, sys, webbrowser, base64, struct, zlib
 from pathlib import Path
-from . import core, intel, monitor, background, updates, release_config, web, managed_engine, auto_updates, auto_update_page, __version__
+from . import core, intel, monitor, background, updates, release_config, web, managed_engine, auto_updates, auto_update_page, login_startup, __version__
 # Shared, high-contrast dark theme. Status colours are reserved for real state.
 BG="#111318";SIDEBAR="#171A20";PANEL="#1C2028";PANEL2="#2B303B";TEXT="#F2F4F8";MUTED="#ADB7C8";RED="#C92842";GREEN="#7BDBB0";AMBER="#FFC27A";BORDER="#303744"
 HERO="#222A35";HERO_BORDER="#3C4656";ACCENT_BG="#362934"
@@ -526,7 +526,7 @@ class GuardApp:
         c=self.card("Continuous protection","Control Guard’s local-device monitoring and review detection coverage.")
         tk.Label(c,textvariable=self.monitor_status,bg=PANEL,fg=TEXT if self.monitor_running else MUTED,font=(FONT[0],14,"bold"),anchor="w").pack(fill="x",pady=(8,4))
         tk.Label(c,textvariable=self.monitor_detail,bg=PANEL,fg=MUTED,font=(FONT[0],9),anchor="w",wraplength=730,justify="left").pack(fill="x",pady=(0,5))
-        self.label(c,"Runs as a separate user process, even with this window closed. Reopen Guard to review alerts or stop protection. No automatic startup; check protection after logout or reboot. Polling, not a kernel hook: keep OS protection enabled. Protected paths, links, network/virtual filesystems and offline cloud placeholders are excluded.",9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w")
+        self.label(c,"Runs as a separate user process, even with this window closed. Reopen Guard to review alerts or stop protection. Optional sign-in protection in Settings starts a notification-only session; verify protection after logout or reboot. Polling, not a kernel hook: keep OS protection enabled. Protected paths, links, network/virtual filesystems and offline cloud placeholders are excluded.",9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w")
         if not self.engine_available and not self.monitor_running:
             ttk.Button(c,text="Set up Guard's malware engine",style="Accent.TButton",command=self.begin_managed_setup).pack(anchor="w",pady=(5,2))
             self.label(c,"Without a ready signature engine, Guard performs limited local hash and static checks.",9,AMBER,PANEL,wraplength=730,justify="left").pack(anchor="w")
@@ -852,11 +852,25 @@ class GuardApp:
         from . import reviewed_ui
         reviewed_ui.controls(self,t)
     def page_settings(self):
+        startup=self.card("Protection at sign-in","Optional per-user startup. Guard starts a fresh whole-device background session in notification-only mode. No automatic isolation, deletion, or process observation is carried over.")
+        info=login_startup.status()
+        self.label(startup,core.safe_display(info.get("detail","Unavailable")),10,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w",pady=(5,8))
+        state=info.get("state")
+        row=self.frame(startup);row.pack(fill="x")
+        ttk.Button(row,text="Enable at sign-in",style="Accent.TButton",state="normal" if info.get("eligible") and state=="off" else "disabled",command=lambda:self.set_login_protection(True)).pack(side="left",padx=(0,8))
+        ttk.Button(row,text="Disable sign-in protection",state="normal" if state in ("enabled","stale") else "disabled",command=lambda:self.set_login_protection(False)).pack(side="left")
+        if not info.get("eligible"):self.label(startup,"Use a normal per-user installed copy to enable this feature. Portable or elevated sessions cannot register startup.",9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w",pady=(6,0))
         c=self.card("Data controls");ttk.Checkbutton(c,text="Save only scan summary history locally",variable=self.history_enabled).pack(anchor="w",pady=8)
         self.label(c,"No cloud reputation lookup, automatic deletion or background kernel scanning. Guard works with your existing operating system protection.",10,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w")
         c=self.card("Update and detection sources","ClamAV and Defender use their native update tools. Additional hashes are compared locally; imported feed matches do not authorize quarantine.")
         ttk.Button(c,text="Open update center",command=lambda:self.show("Updates")).pack(anchor="w",pady=(12,0))
         c=self.card("About ThreatIntercept Guard",f"Version {__version__}  •  Local-first endpoint security and device monitoring. Application updates verify the publisher signature and package SHA-256. Windows installers run only after your approval.")
+    def set_login_protection(self,enabled):
+        detail=("Register Guard to start a new notification-only background protection session when you sign in? No destructive policy or process observation will carry over. You can turn this off from Settings." if enabled else "Remove Guard's exact sign-in entry? This will not stop a currently running protection session.")
+        if not messagebox.askyesno("Protection at sign-in",detail,parent=self.root):return
+        try:login_startup.set_enabled(enabled)
+        except (OSError,ValueError) as e:messagebox.showwarning("Protection at sign-in",core.safe_display(str(e)),parent=self.root)
+        self.show("Settings")
     def check_app_update(self):
         if self.scan_running or self.update_running or self.install_request:return
         self.release=None;self.staged_installer=None

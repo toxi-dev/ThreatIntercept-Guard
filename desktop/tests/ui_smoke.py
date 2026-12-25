@@ -61,6 +61,15 @@ def exercise():
             for name in app.nav:
                 app.show(name);root.update_idletasks();root.update()
                 assert app.page==name and app.body.winfo_children(),name
+            # Exercise sign-in opt-in without changing any real startup entry.
+            with patch("guard.gui.login_startup.status",return_value={"state":"off","eligible":True,"detail":"Fixture"}),patch("guard.gui.login_startup.set_enabled") as login,patch("guard.gui.messagebox.askyesno",return_value=True):
+                app.show("Settings");root.update()
+                def widgets(w):
+                    for child in w.winfo_children():
+                        yield child
+                        yield from widgets(child)
+                button=next(w for w in widgets(app.body) if isinstance(w,ttk.Button) and w.cget("text")=="Enable at sign-in")
+                button.invoke();login.assert_called_once_with(True)
             app.show("Link");app.link_input.set("http://identity@safe.example:8080");app.link_check_button.invoke();root.update()
             assert all(x in app.link_result.get() for x in ("Destination: safe.example","before @","Plain HTTP","Non-default port")),app.link_result.get()
             # Password input is masked and no query occurs before explicit click.
