@@ -31,9 +31,14 @@ public final class ScanEngine {
         return result;
     }
     /** Local user reports are review-only. They never hide stronger independent evidence. */
-    static Result reviewed(Result r,Set<String> localMalicious){
-        if(r.status.equals("NO MATCH")&&localMalicious.contains(r.sha256)&&ReviewedIntel.eligible(r.sha256))
+    static Result reviewed(Result r,Set<String> localMalicious){return reviewed(r,localMalicious,Collections.emptySet());}
+    static Result reviewed(Result r,ReviewedPacket.Effective reviews){return reviewed(r,reviews.local,reviews.imported);}
+    private static Result reviewed(Result r,Set<String> localMalicious,Set<String> importedMalicious){
+        if(!r.status.equals("NO MATCH")||!ReviewedIntel.eligible(r.sha256))return r;
+        if(localMalicious.contains(r.sha256))
             return new Result(r.bytes,r.sha256,r.type,"LOCAL REVIEW","Exact SHA-256 matches a locally reviewed report. User-reported, not independently verified. Review only; no automatic removal.");
+        if(importedMalicious.contains(r.sha256))
+            return new Result(r.bytes,r.sha256,r.type,"IMPORTED REVIEW","Exact SHA-256 matches an imported review claim. The claim is not independently verified or a trusted signature. Review only; no automatic removal.");
         return r;
     }
     private static String hex(byte[] b){char[] h="0123456789abcdef".toCharArray(),out=new char[b.length*2];for(int i=0;i<b.length;i++){out[i*2]=h[(b[i]&255)>>>4];out[i*2+1]=h[b[i]&15];}return new String(out);}

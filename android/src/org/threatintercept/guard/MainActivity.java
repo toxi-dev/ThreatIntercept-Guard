@@ -25,8 +25,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class MainActivity extends Activity {
   final int BG=GuardUi.BG,CARD=GuardUi.CARD,WHITE=GuardUi.WHITE,MUTED=GuardUi.MUTED,RED=GuardUi.RED;
   final ArrayList<ScrollView> scrolls=new ArrayList<>(); TextView homeMonitorCount;
-  final int FILES=1,TREE=2,DEFS=3,RESTORE_COPY=5,EXPORT_REVIEWS=6;
-  byte[] pendingReviewExport; volatile Set<String> reviewedHashes=Collections.emptySet(); TextView reviewSummary;
+  final int FILES=1,TREE=2,DEFS=3,RESTORE_COPY=5,EXPORT_REVIEWS=6,IMPORT_REVIEWS=7;
+  byte[] pendingReviewExport; volatile ReviewedPacket.Effective reviewClaims=ReviewedPacket.empty(); TextView reviewSummary; boolean importingReviews=false;
   QuarantineStore.Entry pendingRestore; TextView liveProtectionLabel,protectionState,protectionDetail,homeLast,homeAccess; Button homeProtect; ShieldMark stateShield; Button protectionToggle; Switch quarantineSwitch,purgeSwitch; TextView protectionAccess; TextView monitoredFiles,monitorAlerts,monitoredFolders; boolean previousRunning=false; Handler liveHandler=new Handler(Looper.getMainLooper()); final Runnable liveRefresh=new Runnable(){public void run(){refreshDashboard();liveHandler.postDelayed(this,1500);}};
   void refreshDashboard(){
     boolean running=ProtectionService.running;
@@ -98,9 +98,70 @@ public final class MainActivity extends Activity {
   void actionCard(String title,String sub,String action,Runnable r){LinearLayout c=card(title);text(c,sub,14,MUTED);button(c,action,r);}
   void openPrivacy(){startActivity(new Intent(this,PrivacyCheckActivity.class));}
   void loadReviews(){
-    try{Map<String,ReviewedIntel.Record> rows=ReviewStore.load(this);reviewedHashes=ReviewedIntel.malicious(rows);
-      if(reviewSummary!=null)reviewSummary.setText(rows.size()+" reviewed records · "+reviewedHashes.size()+" locally reported malicious hashes");
-    }catch(IOException e){reviewedHashes=Collections.emptySet();if(reviewSummary!=null)reviewSummary.setText("Reviewed records unavailable. Independent detection remains enabled.");}
+    try{reviewClaims=ReviewStore.effective(this);
+      if(reviewSummary!=null)reviewSummary.setText(reviewClaims.localRecords+" local reviews · "+reviewClaims.importedClaims+" imported claims\n"+reviewClaims.local.size()+" local reported hashes · "+reviewClaims.imported.size()+" imported-only advisory hashes"+(reviewClaims.suppressedByLocal>0?"\n"+reviewClaims.suppressedByLocal+" imported claims superseded by your local review":""));
+    }catch(IOException e){reviewClaims=ReviewedPacket.empty();if(reviewSummary!=null)reviewSummary.setText("Reviewed records unavailable. Independent detection remains enabled.");}
+  }
+  void reviewHub(){
+    if(active){Toast.makeText(this,"Finish the current operation first",Toast.LENGTH_SHORT).show();return;}
+    loadReviews();String[] options={"Local reviewed records / export","Import reviewed packet","View imported claims","Open private review dashboard"};
+    new AlertDialog.Builder(this).setTitle("Reviewed intelligence").setItems(options,(dialog,i)->{
+      if(i==0)showReviewRecords();else if(i==1)pickReviewPacket();else if(i==2)showImportedClaims();else openReviewDashboard();
+    }).setNegativeButton("Close",null).show();
+  }
+  void openReviewDashboard(){
+    try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://threat.toxitechnetwork.org/?view=guard")));}
+    catch(Exception e){Toast.makeText(this,"No browser available",Toast.LENGTH_SHORT).show();}
+  }
+  void pickReviewPacket(){
+    if(active||importingReviews){Toast.makeText(this,"Finish the current operation first",Toast.LENGTH_SHORT).show();return;}
+    Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
+      .putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/json","text/plain","application/octet-stream"})
+      .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    try{startActivityForResult(picker,IMPORT_REVIEWS);}catch(Exception e){Toast.makeText(this,"No file picker available",Toast.LENGTH_LONG).show();}
+  }
+  void importReviewResult(int result,Intent data){
+    if(result!=RESULT_OK||data==null||data.getData()==null)return;
+    if(active||importingReviews){Toast.makeText(this,"Finish the current operation, then import again",Toast.LENGTH_SHORT).show();return;}
+    final Uri uri=data.getData();importingReviews=true;
+    worker.execute(()->{
+      try{
+        List<ReviewedPacket.Claim> claims=ReviewedPacket.parse(ReviewedPacket.read(getContentResolver().openInputStream(uri)));
+        ReviewedPacket.Merge preview=ReviewStore.preview(this,claims);
+        runOnUiThread(()->{
+          importingReviews=false;if(isFinishing()||isDestroyed())return;
+          if(active){Toast.makeText(this,"Finish the current operation, then import again",Toast.LENGTH_SHORT).show();return;}
+          confirmReviewedImport(claims,preview);
+        });
+      }catch(Exception e){
+        runOnUiThread(()->{importingReviews=false;if(!isFinishing()&&!isDestroyed())new AlertDialog.Builder(this).setTitle("Review packet refused").setMessage("The selected file is invalid, too large, conflicts with a prior revision, or could not be read. No claims were imported.").setPositiveButton("Close",null).show();});
+      }
+    });
+  }
+  void confirmReviewedImport(List<ReviewedPacket.Claim> claims,ReviewedPacket.Merge preview){
+    new AlertDialog.Builder(this).setTitle("Import reviewed context?")
+      .setMessage(claims.size()+" validated claim(s) · "+preview.updated+" new or revised · "+preview.duplicates+" duplicate · "+preview.stale+" stale.\n\nThese are unsigned external review claims, even if downloaded from your private dashboard. They are stored separately and may only flag a previously unmatched exact fingerprint for review. Your local decisions take precedence. No imported claim can allow, quarantine, delete or suppress an independent threat. Nothing will be uploaded.")
+      .setPositiveButton("Import claims",(d,i)->{
+        if(active){Toast.makeText(this,"Finish the current operation, then import again",Toast.LENGTH_SHORT).show();return;}
+        try{ReviewedPacket.Merge committed=ReviewStore.importPacket(this,claims,true);loadReviews();
+          Toast.makeText(this,committed.updated+" new or revised claims · "+committed.duplicates+" duplicate · "+committed.stale+" stale",Toast.LENGTH_LONG).show();
+        }catch(IOException e){Toast.makeText(this,"Packet conflicted or could not be saved. No claims imported.",Toast.LENGTH_LONG).show();}
+      }).setNegativeButton("Cancel",null).show();
+  }
+  void showImportedClaims(){
+    try{
+      Map<String,ReviewedIntel.Record> local=ReviewStore.load(this);
+      List<ReviewedPacket.Claim> rows=new ArrayList<>(ReviewStore.imports(this).values());
+      rows.sort(Comparator.comparing((ReviewedPacket.Claim c)->c.record.reviewedAt).reversed().thenComparing(c->c.record.id));
+      if(rows.isEmpty()){new AlertDialog.Builder(this).setTitle("Imported claims").setMessage("No imported context. Choose a reviewed packet exported from the authenticated dashboard to import it locally.").setPositiveButton("Import reviewed packet",(d,i)->pickReviewPacket()).setNegativeButton("Close",null).show();return;}
+      int limit=Math.min(rows.size(),250);String[] labels=new String[limit];
+      for(int i=0;i<limit;i++){ReviewedIntel.Record r=rows.get(i).record;labels[i]=r.verdict.replace('_',' ')+" · "+r.hash.substring(0,12)+"… · rev "+r.revision+(local.containsKey(r.hash)?" · local review wins":"");}
+      new AlertDialog.Builder(this).setTitle("Imported claims ("+rows.size()+(rows.size()>limit?", latest "+limit:"")+")").setItems(labels,(d,i)->showImportedClaim(rows.get(i),local.get(rows.get(i).record.hash))).setNegativeButton("Close",null).show();
+    }catch(IOException e){Toast.makeText(this,"Imported claims unavailable",Toast.LENGTH_LONG).show();}
+  }
+  void showImportedClaim(ReviewedPacket.Claim claim,ReviewedIntel.Record local){
+    ReviewedIntel.Record r=claim.record;String detail="SHA-256\n"+r.hash+"\n\nImported verdict: "+r.verdict.replace('_',' ')+"\nClaimed evidence: "+claim.evidence.replace('_',' ')+"\nClaimed confidence: "+claim.confidence.replace('_',' ')+"\nRevision "+r.revision+" · "+r.reviewedAt+"\n\n"+(local==null?"No matching local decision.":"Your local decision takes precedence: "+local.verdict.replace('_',' ')+".")+"\nThis unsigned claim cannot authorize quarantine or removal, and cannot suppress independent detections.";
+    new AlertDialog.Builder(this).setTitle("Imported review claim").setMessage(detail).setPositiveButton("Review locally",(d,i)->reviewHash(r.hash)).setNegativeButton("Close",null).show();
   }
   void reviewHash(String hash){
     if(!ReviewedIntel.eligible(hash))return;
@@ -224,7 +285,7 @@ public final class MainActivity extends Activity {
         entry(shortcuts,"Privacy check","Password exposure and account breaches",2,this::openPrivacy);GuardUi.separator(this,shortcuts);
         entry(shortcuts,"Link checker","Check a URL locally without visiting",5,()->nav(5));GuardUi.separator(this,shortcuts);
         entry(shortcuts,"Quarantine","Review safely isolated files",2,()->showQuarantine());GuardUi.separator(this,shortcuts);
-        entry(shortcuts,"Reviewed intelligence","Manage exact fingerprints you reviewed",1,this::showReviewRecords);GuardUi.separator(this,shortcuts);
+        entry(shortcuts,"Reviewed intelligence","Manage exact fingerprints you reviewed",1,this::reviewHub);GuardUi.separator(this,shortcuts);
         entry(shortcuts,"Activity","Recent local inspection records",3,()->nav(3));
         LinearLayout report=card("Last completed operation");homeLast=text(report,"No completed operations yet",14,WHITE);
         LinearLayout coverage=card("Threat intelligence");homeCount=text(coverage,"Loading definitions…",16,WHITE);text(coverage,"Known signatures and app advisories.",13,MUTED);button(coverage,"Update definitions",()->updateDefinitions());
@@ -253,7 +314,9 @@ public final class MainActivity extends Activity {
       if(i==3){section("Activity","Review recent operations and protection alerts.");actionCard("Protection alerts","Notifications and actions recorded by live protection.","Review alerts",()->new AlertDialog.Builder(this).setTitle("Protection alerts").setMessage(protectionPrefs().getString("alerts","No live protection alerts yet.")).setPositiveButton("Close",null).show());LinearLayout hist=card("Scan history");historyLabel=text(hist,"No completed scans.",14,WHITE);button(hist,"Clear history",()->new AlertDialog.Builder(this).setTitle("Clear local history?").setPositiveButton("Clear",(d,j)->{getPreferences(0).edit().remove("history").apply();historyLabel.setText("No completed scans.");}).setNegativeButton("Cancel",null).show());}
       if(i==4){section("More","Updates, activity and permissions.");LinearLayout account=group("Privacy & intelligence");
         entry(account,"Privacy check","Password exposure and email breach search",2,this::openPrivacy);GuardUi.separator(this,account);
-        entry(account,"Reviewed intelligence","Manage and export local review records",1,this::showReviewRecords);reviewSummary=text(account,"Loading reviewed records…",12,MUTED);reviewSummary.setPadding(dp(13),0,dp(13),dp(11));
+        entry(account,"Reviewed intelligence","Review, import and export local context",1,this::reviewHub);GuardUi.separator(this,account);
+        entry(account,"Import reviewed packet","Select a downloaded dashboard JSON",1,this::pickReviewPacket);GuardUi.separator(this,account);
+        entry(account,"Open private review dashboard","Open the authenticated site; no data is sent",5,this::openReviewDashboard);reviewSummary=text(account,"Loading reviewed records…",12,MUTED);reviewSummary.setPadding(dp(13),0,dp(13),dp(11));
         actionCard("Activity history","View your local scan records.","Open activity",()->nav(3));actionCard("File access","Manage Android permission for scanning shared storage.","Manage file access",()->manageAccess());LinearLayout db=card("Threat definitions");defsLabel=text(db,"Loading…",15,WHITE);feedLabel=text(db,"",13,MUTED);text(db,"Manual updates read published ESET hashes and Meta malware/advisory lists over HTTPS. No scan data, file hashes or app inventory is sent.",13,MUTED);button(db,"Update now",()->updateDefinitions());button(db,"Import hash definitions",()->pick(DEFS));button(db,"Remove imported definitions",()->{if(active)return;new AlertDialog.Builder(this).setTitle("Remove imported definitions?").setPositiveButton("Remove",(d,j)->{deleteFile("definitions.txt");useDefinitions(Collections.emptyMap());refreshDefs();}).setNegativeButton("Cancel",null).show();});LinearLayout updates=card("Guard updates");String installedName="Unknown";try{installedName=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}text(updates,"Installed version "+installedName,17,WHITE);updateStatus=text(updates,"Check your release channel for available updates.",13,MUTED);button(updates,"Check for update",()->checkRelease());button(updates,"Install verified update",()->installUpdate());text(body,"Android 8+ • On-demand scans and opt-in accessible device monitoring. No private-app interception or silent app uninstall. Automatic purge is an optional confirmed-signature-only policy. Definitions are evidence, not proof of compromise.",12,MUTED);}
       if(i==5){networkPanel=new NetworkPanel(this,body);}
     }
@@ -267,7 +330,7 @@ public final class MainActivity extends Activity {
   void openSettings(String action){try{startActivity(new Intent(action));}catch(Exception e){Toast.makeText(this,"Settings page unavailable",Toast.LENGTH_SHORT).show();}}
   void pick(int kind){if(active){Toast.makeText(this,"Finish or cancel the current scan first.",Toast.LENGTH_SHORT).show();return;}
     Intent i=new Intent(kind==TREE?Intent.ACTION_OPEN_DOCUMENT_TREE:Intent.ACTION_OPEN_DOCUMENT);if(kind!=TREE){i.setType(kind==DEFS?"text/*":"*/*");i.addCategory(Intent.CATEGORY_OPENABLE);if(kind==FILES)i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);}i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(i,kind);}
-  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==EXPORT_REVIEWS){exportReviewResult(result,data);return;}if(result!=RESULT_OK||data==null||active)return;
+  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==EXPORT_REVIEWS){exportReviewResult(result,data);return;}if(request==IMPORT_REVIEWS){importReviewResult(result,data);return;}if(result!=RESULT_OK||data==null||active)return;
     if(request==RESTORE_COPY&&data.getData()!=null&&pendingRestore!=null){QuarantineStore.Entry item=pendingRestore;pendingRestore=null;Uri uri=data.getData();start("Restore quarantine copy",()->{new QuarantineStore(this).restoreCopy(item,uri);finding("RESTORED COPY","Destination verified. Quarantine copy retained.");});return;}
     if(request==DEFS&&data.getData()!=null){Uri u=data.getData();start("Import definitions",()->importDefs(u));return;}
     if(request==TREE&&data.getData()!=null){Uri u=data.getData();start("Folder inspection",()->scanTree(u));return;}
@@ -315,8 +378,8 @@ public final class MainActivity extends Activity {
       String joined=current+"\n"+prev;if(joined.length()>6000)joined=joined.substring(0,6000);getPreferences(0).edit().putString("history",joined).apply();refreshDashboard();});}});
   }
   void finding(String state,String desc){finding(state,desc,null);}
-  void finding(String state,String desc,String reviewHashValue){if(state.equals("NO MATCH")||state.equals("INVENTORY")){progress(false);return;}if(queuedFindings++>=150){if(queuedFindings==151)runOnUiThread(()->text(results,"Evidence display capped at 150. All remaining results are counted.",13,MUTED));progress(false);return;}runOnUiThread(()->{if(results.getChildCount()<151){LinearLayout item=column();item.setPadding(dp(10),dp(8),dp(10),dp(8));item.setBackground(surface(GuardUi.INSET,12,GuardUi.BORDER));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);results.addView(item,lp);int color=state.equals("HASH MATCH")?RED:(state.equals("REVIEW")||state.equals("LOCAL REVIEW"))||state.contains("ADVISORY")||state.equals("SKIPPED")?0xffffc080:0xffb8d7e5;TextView severity=text(item,state,12,color);severity.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));TextView detail=text(item,desc,13,WHITE);detail.setTextIsSelectable(true);if(ReviewedIntel.eligible(reviewHashValue))button(item,"Review exact fingerprint",()->reviewHash(reviewHashValue));}else if(!findingsOmitted){findingsOmitted=true;text(results,"Display limit reached. Totals still include all remaining inspected files.",13,MUTED);} });progress(false);}
-  void scanInput(InputStream f,String name){try(InputStream in=f){if(stop.get())return;if(in==null)throw new IOException("Cannot open file");if(SystemClock.elapsedRealtime()-lastProgress>=250)runOnUiThread(()->fileLabel.setText(name));workingBytes=0;ScanEngine.Result r=ScanEngine.reviewed(ScanEngine.scan(in,name,definitions,stop,n->{workingBytes=n;progress(false);}),reviewedHashes);workingBytes=0;examined++;bytes+=r.bytes;if(r.status.equals("HASH MATCH")||r.status.equals("TEST SIGNATURE"))hits++;else if(r.status.equals("REVIEW")||r.status.equals("LOCAL REVIEW"))review++;finding(r.status,name+"\n"+r.type+" • "+formatBytes(r.bytes)+"\nSHA-256 "+r.sha256+"\n"+r.reason,(r.status.equals("HASH MATCH")||r.status.equals("REVIEW")||r.status.equals("LOCAL REVIEW"))?r.sha256:null);}catch(InterruptedIOException e){bytes+=workingBytes;workingBytes=0;if(!stop.get()){errors++;finding("UNAVAILABLE",name+" • interrupted");}}catch(Exception e){bytes+=workingBytes;workingBytes=0;errors++;finding("UNAVAILABLE",name+" • "+e.getClass().getSimpleName());}finally{progress(false);}}
+  void finding(String state,String desc,String reviewHashValue){if(state.equals("NO MATCH")||state.equals("INVENTORY")){progress(false);return;}if(queuedFindings++>=150){if(queuedFindings==151)runOnUiThread(()->text(results,"Evidence display capped at 150. All remaining results are counted.",13,MUTED));progress(false);return;}runOnUiThread(()->{if(results.getChildCount()<151){LinearLayout item=column();item.setPadding(dp(10),dp(8),dp(10),dp(8));item.setBackground(surface(GuardUi.INSET,12,GuardUi.BORDER));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);results.addView(item,lp);int color=state.equals("HASH MATCH")?RED:(state.equals("REVIEW")||state.equals("LOCAL REVIEW")||state.equals("IMPORTED REVIEW"))||state.contains("ADVISORY")||state.equals("SKIPPED")?0xffffc080:0xffb8d7e5;TextView severity=text(item,state,12,color);severity.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));TextView detail=text(item,desc,13,WHITE);detail.setTextIsSelectable(true);if(ReviewedIntel.eligible(reviewHashValue))button(item,"Review exact fingerprint",()->reviewHash(reviewHashValue));}else if(!findingsOmitted){findingsOmitted=true;text(results,"Display limit reached. Totals still include all remaining inspected files.",13,MUTED);} });progress(false);}
+  void scanInput(InputStream f,String name){try(InputStream in=f){if(stop.get())return;if(in==null)throw new IOException("Cannot open file");if(SystemClock.elapsedRealtime()-lastProgress>=250)runOnUiThread(()->fileLabel.setText(name));workingBytes=0;ScanEngine.Result r=ScanEngine.reviewed(ScanEngine.scan(in,name,definitions,stop,n->{workingBytes=n;progress(false);}),reviewClaims);workingBytes=0;examined++;bytes+=r.bytes;if(r.status.equals("HASH MATCH")||r.status.equals("TEST SIGNATURE"))hits++;else if(r.status.equals("REVIEW")||r.status.equals("LOCAL REVIEW")||r.status.equals("IMPORTED REVIEW"))review++;finding(r.status,name+"\n"+r.type+" • "+formatBytes(r.bytes)+"\nSHA-256 "+r.sha256+"\n"+r.reason,(r.status.equals("HASH MATCH")||r.status.equals("REVIEW")||r.status.equals("LOCAL REVIEW")||r.status.equals("IMPORTED REVIEW"))?r.sha256:null);}catch(InterruptedIOException e){bytes+=workingBytes;workingBytes=0;if(!stop.get()){errors++;finding("UNAVAILABLE",name+" • interrupted");}}catch(Exception e){bytes+=workingBytes;workingBytes=0;errors++;finding("UNAVAILABLE",name+" • "+e.getClass().getSimpleName());}finally{progress(false);}}
   String name(Uri u){try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())return c.getString(0);}catch(Exception ignored){}return u.getLastPathSegment()==null?"Selected file":u.getLastPathSegment();}
   void scanUri(Uri u){try{scanInput(getContentResolver().openInputStream(u),name(u));}catch(Exception e){errors++;finding("UNAVAILABLE",name(u)+" • "+e.getClass().getSimpleName());}}
   void scanTree(Uri tree)throws Exception {
