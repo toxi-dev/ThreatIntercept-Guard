@@ -37,9 +37,9 @@ jobs:
         run: |
           set -eu
           mkdir -p screens
-          gh release download android-v0.1.13 --repo toxi-dev/ThreatIntercept-Guard --pattern ThreatIntercept-Guard-Android-0.1.13.apk --output "$RUNNER_TEMP/guard.apk"
+          gh release download android-v0.1.14 --repo toxi-dev/ThreatIntercept-Guard --pattern ThreatIntercept-Guard-Android-0.1.14.apk --output "$RUNNER_TEMP/guard.apk"
           unset GH_TOKEN
-          echo "1f210eb0549b480d23e8744d31bc0560982b5e813782645ecbd11441e55a88ba  $RUNNER_TEMP/guard.apk" | sha256sum -c
+          echo "451dca04163c1b4de0239939772d5eef73e8ed1070da3a180e9821abf8deec4d  $RUNNER_TEMP/guard.apk" | sha256sum -c
           echo no | avdmanager create avd --force --name guard-qa --package 'system-images;android-35;google_apis;x86_64' --device pixel_6
           emulator -avd guard-qa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 2048 > screens/emulator.log 2>&1 &
           timeout 300 adb wait-for-device
@@ -53,11 +53,11 @@ jobs:
           adb shell settings put global animator_duration_scale 0
           sleep 20
           adb shell am force-stop com.google.android.apps.nexuslauncher || true
-          curl -fsSL --retry 2 -o "$RUNNER_TEMP/guard-prev.apk" https://github.com/toxi-dev/ThreatIntercept-Guard/releases/download/android-v0.1.12/ThreatIntercept-Guard-Android-0.1.12.apk
-          echo "6d4509528d75909724717014aace96df3e5f0e10c0f9a7320ca4d4916c9648c4  $RUNNER_TEMP/guard-prev.apk" | sha256sum -c
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/guard-prev.apk" https://github.com/toxi-dev/ThreatIntercept-Guard/releases/download/android-v0.1.13/ThreatIntercept-Guard-Android-0.1.13.apk
+          echo "1f210eb0549b480d23e8744d31bc0560982b5e813782645ecbd11441e55a88ba  $RUNNER_TEMP/guard-prev.apk" | sha256sum -c
           adb install "$RUNNER_TEMP/guard-prev.apk"
           adb install -r "$RUNNER_TEMP/guard.apk"
-          adb shell dumpsys package org.threatintercept.guard | grep 'versionCode=14 '
+          adb shell dumpsys package org.threatintercept.guard | grep 'versionCode=15 '
           adb shell am start -W -n org.threatintercept.guard/.MainActivity
           sleep 5
           cat > /tmp/ui.py <<'PY'
@@ -132,6 +132,30 @@ jobs:
           assert any(x and 'Automatic refresh off' in x for x in labels(root)),labels(root)
           assert tap(root,'Scan')
           root=capture('scan');assert 'Scan centre' in labels(root),labels(root)
+          assert tap(root,'More')
+          for attempt in range(6):
+           root=capture('more-security')
+           if tap(root,'Privacy check'):break
+           subprocess.run(['adb','shell','input','swipe','500','1750','500','900','350'],check=True);time.sleep(1)
+          else:raise AssertionError('Privacy check not reachable')
+          root=capture('password-check-private');assert 'Check password' in labels(root),labels(root)
+          entry=next(e for e in root.iter('node') if e.get('class')=='android.widget.EditText')
+          assert entry.get('password')=='true',entry.attrib
+          assert any(x and 'Open official breach search' in x for x in labels(root)),labels(root)
+          # Exercise masked local input and clear, but no real password or network lookup.
+          subprocess.run(['adb','shell','input','text','harmless-fixture-text'],check=True)
+          subprocess.run(['adb','shell','input','keyevent','4'],check=True);time.sleep(1)
+          root=capture('password-masked');assert 'harmless-fixture-text' not in labels(root)
+          assert tap(root,'Clear input / cancel')
+          subprocess.run(['adb','shell','input','keyevent','4'],check=True);time.sleep(2)
+          for attempt in range(6):
+           root=capture('more-review')
+           if tap(root,'Reviewed intelligence'):break
+           subprocess.run(['adb','shell','input','swipe','500','1750','500','900','350'],check=True);time.sleep(1)
+          else:raise AssertionError('Reviewed intelligence not reachable')
+          root=capture('review-hub');assert any(x and 'Import reviewed packet' in x for x in labels(root)),labels(root)
+          assert any(x and 'Local reviewed records / export' in x for x in labels(root)),labels(root)
+          print('PASS: native privacy screen, masked input/clear, reviewed knowledge import/export entrypoints; no password network lookup or raw data sent')
           subprocess.run(['adb','shell','am','start','-W','-a','android.intent.action.SEND','-t','text/plain','--es','android.intent.extra.TEXT','https://guard-test.invalid','-n','org.threatintercept.guard/.LinkCheckActivity'],check=True);time.sleep(3)
           root=capture('shared-link');assert any(x and 'Test domain detected' in x for x in labels(root)),labels(root)
           assert any(x and 'not opened or uploaded' in x for x in labels(root)),labels(root)
@@ -146,6 +170,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: Guard-Android-0.1.13-native-screens
+          name: Guard-Android-0.1.14-native-screens
           path: screens/
           if-no-files-found: warn
