@@ -187,10 +187,10 @@ def qualify_upgrade(setup, version, work):
     from unittest.mock import patch
     sys.path.insert(0,str(ROOT))
     from guard import core, updates, release_config
-    old_version="0.3.9"
+    old_version="0.3.10"
     old_name=f"ThreatIntercept-Guard-{old_version}-Windows-x64-Setup.exe"
     old={"name":old_name,"url":release_config.PUBLISHER_RELEASE_ROOT+f"v{old_version}/"+old_name,
-         "sha256":"b129b0525ea9d7aff479e71c586b30cace1bfd31cfeadced2f96a43288f3500e","size":25855307}
+         "sha256":"2b12088a4aed99f78ccedc143d995446b9c9842d189962d712d19dbf5bdf5eeb","size":25882109}
     app=Path(os.environ["LOCALAPPDATA"])/"Programs"/"ThreatIntercept Guard"
     old_setup=updates.verified_download(old,work,threading.Event(),release_config.ALLOWED_HOSTS)
     run([old_setup,"/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-","/LOG="+str(work/"old-install.log")])
@@ -228,11 +228,11 @@ def qualify_upgrade(setup, version, work):
                         "sha256":sha(setup),"size":setup.stat().st_size},separators=(",",":")).encode()
     sig=subprocess.run([exe,"dgst","-sha256","-sign",str(key)],input=payload,capture_output=True,check=True).stdout
     raw=json.dumps({"payload_b64":base64.b64encode(payload).decode(),"signature_b64":base64.b64encode(sig).decode()}).encode()
-    release=updates.decode_envelope(raw,n,65537,release_config.ALLOWED_HOSTS,current=old_version,current_code=12,expected_platform="windows-x64")
+    release=updates.decode_envelope(raw,n,65537,release_config.ALLOWED_HOSTS,current=old_version,current_code=13,expected_platform="windows-x64")
     try:
         # Simulate the installed old version and normal privilege check *only on the
         # ephemeral elevated test runner*. Real staging ACL checks are not mocked.
-        with patch.object(updates,"__version__",old_version),patch.object(release_config,"VERSION_CODE",12),patch.object(core,"STATE",work/"guard-update-fixture"),patch.object(core,"elevated",return_value=False),patch.object(updates,"private_update_dir",side_effect=fixture_private):
+        with patch.object(updates,"__version__",old_version),patch.object(release_config,"VERSION_CODE",13),patch.object(core,"STATE",work/"guard-update-fixture"),patch.object(core,"elevated",return_value=False),patch.object(updates,"private_update_dir",side_effect=fixture_private):
             staged=updates.stage_windows_installer(release,threading.Event(),opener=lambda *a:setup.open("rb"))
             private(staged)
             assert sha(staged)==sha(setup)
@@ -266,7 +266,7 @@ def qualify_upgrade(setup, version, work):
         if not uninstall.is_file() or uninstall.parent.resolve()!=app.resolve():raise RuntimeError("Unexpected update uninstaller path")
         run([uninstall,"/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART"])
         if marker.read_bytes()!=fixture:raise RuntimeError("Upgrade changed profile data")
-        print("PASS: actual signed-manifest staging and Windows installer handoff, 0.3.9 -> "+version+", old installation upgraded, exact installed executable restarted, profile retained. Ephemeral CI fixture only.")
+        print("PASS: actual signed-manifest staging and Windows installer handoff, 0.3.10 -> "+version+", old installation upgraded, exact installed executable restarted, profile retained. Ephemeral CI fixture only.")
     finally:
         if marker.is_file() and marker.read_bytes()==fixture:marker.unlink();retained.rmdir()
 
