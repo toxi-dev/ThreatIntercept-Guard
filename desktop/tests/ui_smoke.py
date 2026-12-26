@@ -31,15 +31,24 @@ def exercise():
                 return real_snapshot()
             try:
                 with patch.object(background,"snapshot",side_effect=slow_snapshot):
-                    app._monitor_poll.invalidate();app.monitor_next=0
-                    app.refresh_background()
-                    assert entered.wait(1)
+                    app._monitor_poll.invalidate()
+                    # An earlier production poll may still own the single-flight
+                    # slot. Pump the actual event loop and retry until our slow
+                    # fixture read really starts; do not time the setup wait.
+                    setup_deadline=time.monotonic()+8
+                    while not entered.is_set() and time.monotonic()<setup_deadline:
+                        app.monitor_next=0
+                        app.refresh_background()
+                        root.update()
+                        time.sleep(.01)
+                    assert entered.is_set(),"Slow fixture read never acquired poll slot"
                     ticks=[]
-                    root.after(10,lambda:ticks.append(True))
-                    end=time.monotonic()+.5
+                    started=time.monotonic()
+                    root.after(10,lambda:ticks.append(time.monotonic()))
+                    end=started+.5
                     while not ticks and time.monotonic()<end:
                         root.update();time.sleep(.01)
-                    assert ticks,"Tk event loop blocked by background status I/O"
+                    assert ticks and ticks[0]-started<.5,"Tk event loop blocked by background status I/O"
             finally:release.set()
             app._monitor_poll.invalidate();app.refresh_background(force=True)
             assert app.overview_metrics[0].cget("text")=="—"
