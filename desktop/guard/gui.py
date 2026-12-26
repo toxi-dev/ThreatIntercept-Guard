@@ -54,6 +54,7 @@ class GuardApp:
         self.monitor_running=True;self.monitor_session=None;self.monitor_phase="unknown";self.monitor_next=0.;self.monitor_alert_poll=0.;self.monitor_roots=[];self.monitor_scope=tk.StringVar(value="device");self.monitor_policy=tk.StringVar(value="notify");self.monitor_review=tk.BooleanVar(value=False);self.monitor_native=tk.BooleanVar(value=True);self.monitor_processes=tk.BooleanVar(value=False);self.monitor_process_status=tk.StringVar(value="Background process observation off");self.monitor_status=tk.StringVar(value="Checking background protection…");self.monitor_detail=tk.StringVar(value="Whole-device scope selected. Turn on monitoring to begin.");self.monitor_notice=tk.StringVar(value="");self.monitor_alerts=[];self.monitor_events=0;self.monitor_health=None;self.monitor_started=0.
         self.web_loading=True;self.web_store=web.ListStore(Path.home()/".threatintercept-guard"/"web-domains.txt",load=False);self.web_proxy=None;self.web_busy=False;self.web_auto=tk.BooleanVar(value=False);self.web_next=0.;self.web_last_block=0;self.web_bell=0.;self.web_footer=tk.StringVar(value="Web DNS proxy off");self.web_status=tk.StringVar(value="Local DNS proxy off");self.web_ip=tk.StringVar();self.web_name=tk.StringVar()
         self._monitor_poll=Poll();self._metadata_poll=Poll();self._feed_load=Poll();self._metadata_next=0.;self.cached_history_summary=None;self.cached_intel_text="Checking local indicators…";self._last_observation=time.monotonic()
+        self.intel_update_title=tk.StringVar(value="Checking local indicators…");self.intel_update_details=tk.StringVar(value="");self.reviewed_summary_text=tk.StringVar(value="Checking reviewed knowledge… · Local only; never auto-purge.")
         self._feed_load.request(self.web_store.load_cached)
         self.auto_update=auto_update_page.Controller(self)
         self.create_shell()
@@ -738,6 +739,7 @@ class GuardApp:
             if self.page=="Overview":self.refresh_overview()
             elif self.page=="Monitor":self.show("Monitor")
         if was_active!=self.monitor_running and self.page=="Scan":self.sync_progress()
+        if was_active and not self.monitor_running and not self.engine_available:self.probe_engine()
         if was_active and not self.monitor_running and self.install_request:self.start_windows_download()
     def show_monitor_alert(self):
         ids=self.monitor_table.selection()
@@ -905,11 +907,8 @@ class GuardApp:
             ttk.Button(a,text="Refresh Defender status",command=self.refresh_defender_status).pack(side="left",padx=(0,8))
             ttk.Button(a,text="Update Microsoft Defender definitions",command=self.begin_defender_update).pack(side="left")
         t=self.card("Threat intelligence","Local hash indicators are contextual evidence, not automatic malware verdicts.")
-        try:rows=intel.sources();label=f"{len(rows)} active local sources • {sum(i['count'] for i in rows):,} SHA-256 indicators"
-        except Exception:rows=[];label="Indicator database unavailable"
-        self.label(t,label,11,TEXT,PANEL,True).pack(anchor="w",pady=(7,5))
-        for row in rows[:3]:self.label(t,f"{row['name']}  · {row['count']:,} hashes  · {row['updated'][:10]}",9,MUTED,PANEL,wraplength=700,justify="left").pack(anchor="w")
-        if len(rows)>3:self.label(t,f"+ {len(rows)-3} more source(s)",9,MUTED,PANEL).pack(anchor="w")
+        self.label(t,textvariable=self.intel_update_title,size=11,fg=TEXT,bold=True).pack(anchor="w",pady=(7,5))
+        self.label(t,textvariable=self.intel_update_details,size=9,fg=MUTED,wraplength=700,justify="left").pack(anchor="w")
         a=self.frame(t);a.pack(fill="x",pady=(10,0));ttk.Button(a,text="Import a local hash list",command=self.import_intel).pack(side="left",padx=(0,8));ttk.Button(a,text="Refresh MalwareBazaar",command=self.update_bazaar).pack(side="left",padx=(0,8));ttk.Button(a,text="Manage sources",command=self.manage_intel).pack(side="left")
         self.label(t,"Feed matches are review-only. No on-device file or hash is sent to any feed.",9,MUTED,PANEL,wraplength=730).pack(anchor="w",pady=(7,0))
         from . import reviewed_ui
@@ -1161,6 +1160,7 @@ class GuardApp:
                     else:messagebox.showinfo(action,data if isinstance(data,str) else core.safe_display(data.get("original","")))
                 else:messagebox.showwarning(action,str(data))
                 self.show(self.page)
+                if action in ("Import intelligence","Remove intelligence","MalwareBazaar update"):self.metadata_refresh()
                 if action in ("Signature update","Malware engine setup"):self.probe_engine()
                 if action=="Defender definition update":self.refresh_defender_status()
         if self.scan_running:self.stats_update()
@@ -1170,17 +1170,37 @@ class GuardApp:
         if feed is not None:self.web_loading=False
         meta=self._metadata_poll.take()
         if meta is not None:
-            if meta[0]:self.cached_history_summary,self.cached_intel_text=meta[1]
-            else:self.cached_intel_text="Local indicators unavailable"
+            if meta[0]:
+                history,overview,title,details,review=meta[1]
+                self.cached_history_summary=history;self.cached_intel_text=overview
+            else:
+                self.cached_intel_text=title="Local indicators unavailable";details="";review="Reviewed knowledge unavailable"
+            for variable,value in ((self.intel_update_title,title),(self.intel_update_details,details),(self.reviewed_summary_text,review+" · Local only; never auto-purge.")):
+                if variable.get()!=value:variable.set(value)
         if now>=self._metadata_next:
             def metadata():
+                from . import reviewed_intel
                 history=core.read_history()
-                rows=intel.sources();total=sum(i["count"] for i in rows)
-                return (history[-1] if history else None,f"{len(rows)} local sources · {total:,} SHA-256 indicators")
+                try:
+                    rows=intel.sources();total=sum(i["count"] for i in rows)
+                    overview=f"{len(rows)} local sources · {total:,} SHA-256 indicators"
+                    title=f"{len(rows)} active local sources • {total:,} SHA-256 indicators"
+                    lines=[f"{row['name']}  · {row['count']:,} hashes  · {row['updated'][:10]}" for row in rows[:3]]
+                    if len(rows)>3:lines.append(f"+ {len(rows)-3} more source(s)")
+                    details="\n".join(lines)
+                except Exception:overview=title="Indicator database unavailable";details=""
+                try:
+                    count=reviewed_intel.counts()
+                    review=f"{count['local']:,} reviewed hashes · {count['imported']:,} imported claims"
+                except Exception:review="Reviewed knowledge unavailable"
+                return (history[-1] if history else None,overview,title,details,review)
             if self._metadata_poll.request(metadata):self._metadata_next=now+30
         self.refresh_overview();self.refresh_web_status();self.auto_update.tick()
         if os.name=="nt" and time.monotonic()>=self.defender_next:self.refresh_defender_status()
         if not self.closed:self.root.after(20 if not self.queue.empty() else 100,self.drain)
+    def metadata_refresh(self):
+        self._metadata_poll.invalidate()
+        self._metadata_next=0.
     def close_ui(self):
         # The detached protection worker is deliberately not cancelled.
         # Cancel Tk callbacks before destroying this interpreter, so an update

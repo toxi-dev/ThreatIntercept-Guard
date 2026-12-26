@@ -78,6 +78,7 @@ def review_dialog(app, sha256=None, evidence="user_review", parent=None, changed
             messagebox.showerror("Reviewed knowledge", core.safe_display(str(exc)), parent=popup)
             return
         popup.destroy()
+        if hasattr(app,"metadata_refresh"):app.metadata_refresh()
         if changed:
             changed()
     ttk.Button(buttons, text="Save local review", style="Accent.TButton", command=save).pack(side="left")
@@ -190,6 +191,7 @@ def history_dialog(app):
             messagebox.showinfo("Import contribution",
                     f"Updated {result['updated']}, duplicates {result['duplicates']}, stale {result['stale']}. "
                     "Claims remain review only.",parent=popup)
+            if hasattr(app,"metadata_refresh"):app.metadata_refresh()
             source.set("imported");refresh()
         except Exception as exc:
             messagebox.showerror("Import contribution",core.safe_display(str(exc)),parent=popup)
@@ -208,9 +210,4 @@ def controls(app, parent):
     row=app.frame(parent);row.pack(fill="x",pady=(8,0))
     ttk.Button(row,text="Review a SHA-256",command=lambda:review_dialog(app)).pack(side="left",padx=(0,8))
     ttk.Button(row,text="Reviewed knowledge",command=lambda:history_dialog(app)).pack(side="left")
-    try:
-        count=knowledge.counts()
-        status=f"{count['local']:,} reviewed hashes · {count['imported']:,} imported claims"
-    except Exception:
-        status="Reviewed knowledge unavailable"
-    ttk.Label(parent,text=status+" · Local only; never auto-purge.").pack(anchor="w",pady=(5,0))
+    ttk.Label(parent,textvariable=app.reviewed_summary_text).pack(anchor="w",pady=(5,0))

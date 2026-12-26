@@ -51,6 +51,27 @@ def exercise():
                     assert ticks and ticks[0]-started<.5,"Tk event loop blocked by background status I/O"
             finally:release.set()
             app._monitor_poll.invalidate();app.refresh_background(force=True)
+            # Updates navigation must not perform potentially slow hash index
+            # counts or reviewed-knowledge counts on the Tk thread.
+            from guard import reviewed_intel
+            main_thread=threading.get_ident();gui_reads=[]
+            def intel_fixture():
+                if threading.get_ident()==main_thread:gui_reads.append("intel")
+                return [{"name":"QA","count":12,"updated":"2026-01-01"}]
+            def reviewed_fixture():
+                if threading.get_ident()==main_thread:gui_reads.append("reviewed")
+                return {"local":2,"imported":3,"history":0}
+            with patch.object(intel,"sources",side_effect=intel_fixture),patch.object(reviewed_intel,"counts",side_effect=reviewed_fixture):
+                app.metadata_refresh()
+                app.show("Updates");root.update()
+                end=time.monotonic()+8
+                while "12 SHA-256 indicators" not in app.intel_update_title.get() and time.monotonic()<end:
+                    root.update();time.sleep(.02)
+                assert not gui_reads,gui_reads
+                assert "12 SHA-256 indicators" in app.intel_update_title.get()
+                assert "2 reviewed hashes" in app.reviewed_summary_text.get()
+            app.metadata_refresh()
+            app.show("Overview");root.update()
             assert app.overview_metrics[0].cget("text")=="—"
             assert len(app.nav)==14
             assert app.overview_shield.winfo_ismapped()
