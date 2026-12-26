@@ -79,22 +79,26 @@ class GuardApp:
             if name not in self._surface_images:
                 self._surface_images[name]=tk.PhotoImage(master=self.root,file=ASSETS/"ui"/(name+".png"))
             return self._surface_images[name]
-        def button_style(style,normal,active,pressed,disabled,focus,fg=TEXT,radius=8,padding=(14,9),bold=False,anchor="center"):
+        def button_style(style,normal,active,pressed,disabled,focus,fg=TEXT,radius=8,padding=(9,3),bold=False,anchor="center",back=PANEL):
             name="Guard."+style.replace(".","_")+".border"
             states=(("disabled",image(disabled)),("focus",image(focus)),("pressed",image(pressed)),("active",image(active)))
             self.style.element_create(name,"image",image(normal),*states,border=radius+1,sticky="nsew")
             self.style.layout(style,[(name,{"sticky":"nsew","children":[("Button.padding",{"sticky":"nsew","children":[("Button.label",{"sticky":"nsew"})]})]})])
-            self.style.configure(style,foreground=fg,padding=padding,font=(FONT[0],10,"bold" if bold else "normal"),anchor=anchor)
-            self.style.map(style,foreground=[("disabled","#858A96"),("!disabled",fg)])
+            self.style.configure(style,background=back,foreground=fg,width=0,padding=padding,font=(FONT[0],10,"bold" if bold else "normal"),anchor=anchor)
+            # Transparent rounded corners must take the containing surface's
+            # colour, not the old rectangular button background on hover.
+            self.style.map(style,foreground=[("disabled","#858A96"),("!disabled",fg)],background=[("disabled",back),("active",back),("!active",back)])
         button_style("TButton","secondary","secondary-hot","secondary-down","secondary-off","secondary-focus")
         button_style("Accent.TButton","primary","primary-hot","primary-down","primary-off","primary-focus",fg="#FFFFFF",bold=True)
-        button_style("Rail.TButton","rail","rail-hot","rail-hot","rail","rail-focus",fg=MUTED,radius=10,padding=(7,10),anchor="center")
-        button_style("Selected.Rail.TButton","rail-selected","rail-selected-hot","rail-selected-hot","rail-selected","rail-selected-focus",radius=10,padding=(7,10),bold=True)
+        button_style("Hero.TButton","secondary","secondary-hot","secondary-down","secondary-off","secondary-focus",back=HERO)
+        button_style("HeroAccent.TButton","primary","primary-hot","primary-down","primary-off","primary-focus",fg="#FFFFFF",bold=True,back=HERO)
+        button_style("Rail.TButton","rail","rail-hot","rail-hot","rail","rail-focus",fg=MUTED,radius=10,padding=(4,3),anchor="center",back=SIDEBAR)
+        button_style("Selected.Rail.TButton","rail-selected","rail-selected-hot","rail-selected-hot","rail-selected","rail-selected-focus",radius=10,padding=(4,3),bold=True,back=SIDEBAR)
         # A single clean tab row, with its active underline drawn by a
         # real frame. Native focus semantics remain in the ttk widget.
         for style,foreground in (("Nav.TButton",MUTED),("Selected.Nav.TButton",TEXT)):
             self.style.layout(style,[("Button.focus",{"sticky":"nsew","children":[("Button.padding",{"sticky":"nsew","children":[("Button.label",{"sticky":"nsew"})]})]})])
-            self.style.configure(style,background=BG,foreground=foreground,padding=(8,8),font=(FONT[0],10,"bold" if style.startswith("Selected") else "normal"),focuscolor="#B2BDD0")
+            self.style.configure(style,background=BG,foreground=foreground,width=0,padding=(14,7),font=(FONT[0],10,"bold" if style.startswith("Selected") else "normal"),focuscolor="#B2BDD0")
             self.style.map(style,foreground=[("active",TEXT),("disabled","#858A96"),("!active",foreground)])
         for style,asset in (("Surface.TFrame","surface"),("Hero.TFrame","hero")):
             name="Guard."+style.replace(".","_")+".surface"
@@ -322,8 +326,8 @@ class GuardApp:
             self.current_group=group
             self.rail[group].configure(style="Selected.Rail.TButton",image=self.rail_images[group][1])
             for i,item in enumerate(self.groups[group]):
-                self.nav_content.grid_columnconfigure(i,weight=1,uniform="tabs")
-                self.nav_rows[item].grid(row=0,column=i,sticky="nsew",padx=(0,4))
+                self.nav_content.grid_columnconfigure(i,weight=0,uniform="")
+                self.nav_rows[item].grid(row=0,column=i,sticky="nsew",padx=(0,9))
         if previous in self.nav and previous!=page:
             self.nav[previous].configure(style="Nav.TButton");self.nav_marks[previous].configure(bg=BG)
         self.nav[page].configure(style="Selected.Nav.TButton");self.nav_marks[page].configure(bg=RED)
@@ -444,7 +448,7 @@ class GuardApp:
         # A compact home dashboard with separate work areas instead of
         # five long stacked cards. Every value is local evidence/state.
         hero_bg=HERO
-        hero=self.surface(self.body,hero=True,padx=22,pady=17)
+        hero=self.surface(self.body,hero=True,padx=21,pady=14)
         hero.grid_columnconfigure(1,weight=1)
         icon_area=self.frame(hero,hero_bg);icon_area.grid(row=0,column=0,sticky="nw",padx=(0,12))
         self.overview_shield=tk.Canvas(icon_area,width=116,height=116,bg=hero_bg,highlightthickness=0)
@@ -452,10 +456,12 @@ class GuardApp:
         text=self.frame(hero,hero_bg);text.grid(row=0,column=1,sticky="nsew")
         self.label(text,"DEVICE PROTECTION",9,MUTED,hero_bg,True).pack(anchor="w")
         self.overview_head=self.label(text,"",26,AMBER,hero_bg,True,wraplength=550,justify="left");self.overview_head.pack(anchor="w",pady=(4,4))
-        self.overview_sub=self.label(text,"",10,MUTED,hero_bg,wraplength=550,justify="left");self.overview_sub.pack(anchor="w",pady=(0,12))
+        self.overview_sub=self.label(text,"",10,MUTED,hero_bg,wraplength=550,justify="left");self.overview_sub.pack(anchor="w",pady=(0,8))
         actions=self.frame(text,hero_bg);actions.pack(anchor="w")
-        ttk.Button(actions,text="Manage protection",style="Accent.TButton",command=lambda:self.navigate("Monitor")).pack(side="left",padx=(0,8))
-        ttk.Button(actions,text="Quick scan",command=lambda:self.start("quick")).pack(side="left")
+        self.overview_manage_button=ttk.Button(actions,text="Manage protection",style="HeroAccent.TButton",command=lambda:self.navigate("Monitor"))
+        self.overview_manage_button.pack(side="left",padx=(0,8))
+        self.overview_quick_button=ttk.Button(actions,text="Quick scan",style="Hero.TButton",command=lambda:self.start("quick"))
+        self.overview_quick_button.pack(side="left")
         self.overview_paint=None;self.overview_paint_state=None
 
         # Two independent work areas remain visible at ordinary laptop
@@ -465,19 +471,19 @@ class GuardApp:
         workspace.grid_columnconfigure(1,weight=2,uniform="overview")
         left=self.frame(workspace,BG);left.grid(row=0,column=0,sticky="nsew",padx=(0,6))
         right=self.frame(workspace,BG);right.grid(row=0,column=1,sticky="nsew",padx=(6,0))
-        c=self.surface(left,padx=17,pady=13)
+        c=self.surface(left,padx=17,pady=12)
         self.label(c,"Protection layers",15,TEXT,PANEL,True).pack(anchor="w",pady=(0,6))
         self.label(c,"Manage each source of protection independently.",9,MUTED,PANEL,wraplength=420,justify="left").pack(anchor="w",pady=(0,6))
         self.overview_incidents=tk.StringVar(value=f"{len(self.monitor_alerts):,} retained monitoring alerts")
         self.overview_feed=tk.StringVar(value=getattr(self,"cached_intel_text","Checking local indicators…"))
         def layer(title,variable,destination,first=False):
-            if not first:self.frame(c,BORDER,height=1).pack(fill="x",pady=(5,5))
-            row=self.frame(c);row.pack(fill="x",pady=(5,4))
+            if not first:self.frame(c,BORDER,height=1).pack(fill="x",pady=(3,3))
+            row=self.frame(c);row.pack(fill="x",pady=(3,3))
             row.grid_columnconfigure(0,weight=1)
             textcol=self.frame(row);textcol.grid(row=0,column=0,sticky="nsew")
             self.label(textcol,title,11,TEXT,PANEL,True).pack(anchor="w")
             self.label(textcol,textvariable=variable,size=9,fg=MUTED,wraplength=330,justify="left").pack(anchor="w",pady=(3,0))
-            ttk.Button(row,text="Open",command=lambda:self.navigate(destination)).grid(row=0,column=1,sticky="e",padx=(8,0))
+            ttk.Button(row,text="Open",width=0,command=lambda:self.navigate(destination)).grid(row=0,column=1,sticky="e",padx=(8,0))
         layer("Live device protection",self.monitor_status,"Monitor",True)
         layer("Malware engine",self.engine_text,"Updates")
         layer("Web protection",self.web_footer,"Web")
@@ -725,7 +731,12 @@ class GuardApp:
                 self.monitor_alerts=records;self.refresh_monitor_alerts()
             if self.monitor_events and self.monitor_running:setvar(self.state,f"{self.monitor_events} MONITOR ALERT(S)")
         # Rebuild control availability only upon transitions, preserving alert selection.
-        if (was_active!=self.monitor_running or new_session) and self.page in ("Monitor","Overview"):self.show(self.page)
+        if (was_active!=self.monitor_running or new_session):
+            # The dashboard already binds live state and refreshes the
+            # artwork in place. Destroying/rebuilding it caused a visible
+            # unmapped interval on background transitions (including startup).
+            if self.page=="Overview":self.refresh_overview()
+            elif self.page=="Monitor":self.show("Monitor")
         if was_active!=self.monitor_running and self.page=="Scan":self.sync_progress()
         if was_active and not self.monitor_running and self.install_request:self.start_windows_download()
     def show_monitor_alert(self):
@@ -1119,7 +1130,8 @@ class GuardApp:
             elif typ=="done":
                 self.scan_running=False;self.last_summary=q[1];self.counts=q[1]["counts"]
                 self.state.set("CANCELLED" if q[1]["cancelled"] else "SCAN FINISHED");self.progress_path.set(("Scan stopped." if q[1]["cancelled"] else "Scan finished.")+" "+q[2])
-                if self.page in ("Overview","Results","Scan"):self.show(self.page)
+                if self.page=="Overview":self.refresh_overview()
+                elif self.page in ("Results","Scan"):self.show(self.page)
             elif typ=="error":
                 self.scan_running=False;self.update_running=False;self.state.set("ERROR");messagebox.showerror("Guard",q[1]);self.show(self.page)
             elif typ=="action":

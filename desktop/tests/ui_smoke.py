@@ -105,6 +105,17 @@ def exercise():
             for _ in range(20):root.update_idletasks();root.update()
             assert app._layout_passes-before<=3,("unexpected layout churn",before,app._layout_passes)
             assert all(button.winfo_ismapped() for button in app.rail.values())
+            # At both normal and 860x580 sizes the true home shield and
+            # both primary actions must be in the first visible viewport.
+            for w,h in ((1250,830),(860,580)):
+                root.geometry(f"{w}x{h}+0+0");app.show("Overview")
+                for _ in range(3):root.update_idletasks();root.update()
+                x0=app.canvas.winfo_rootx();y0=app.canvas.winfo_rooty()
+                x1=x0+app.canvas.winfo_width();y1=y0+app.canvas.winfo_height()
+                for control in (app.overview_shield,app.overview_manage_button,app.overview_quick_button):
+                    assert control.winfo_ismapped(),("home control not mapped",w,h)
+                    assert x0<=control.winfo_rootx()+2 and control.winfo_rootx()+control.winfo_width()<=x1+2 and y0<=control.winfo_rooty()+2 and control.winfo_rooty()+control.winfo_height()<=y1+2,("home action clipped",w,h,control.winfo_geometry())
+            root.geometry("1250x830+0+0");root.update_idletasks();root.update()
             # Exercise sign-in opt-in without changing any real startup entry.
             with patch("guard.gui.login_startup.status",return_value={"state":"off","eligible":True,"detail":"Fixture"}),patch("guard.gui.login_startup.set_enabled") as login,patch("guard.gui.messagebox.askyesno",return_value=True):
                 app.show("Settings");root.update()
