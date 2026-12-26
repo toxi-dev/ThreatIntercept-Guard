@@ -1,4 +1,4 @@
-# Windows build qualification (0.3.9)
+# Windows build qualification (0.3.10)
 
 Manual workflow `Guard Windows x64 build and qualification` only. It checks out the selected commit read-only; no release upload, repository write permission, signing secrets, user devices, malware specimens, Defender setting changes or third-party API Auth-Key. It pins official GitHub Actions by commit, exact Python 3.14.10 (verified as available in actions/python-versions), and exact hash-verified PyPI wheels for PyInstaller and transitives.
 

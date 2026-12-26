@@ -1,4 +1,4 @@
-# ThreatIntercept Guard 0.3.9
+# ThreatIntercept Guard 0.3.10
 
 0.3.1 redesign: native security centre with live protection status, quick/full/custom scan shortcuts, separated last-scan metrics and grouped security modules. No engine, monitoring, quarantine or permission defaults changed.
 
@@ -6,7 +6,7 @@ A fully open-source, local-first endpoint scanner for Windows and Linux. Guard r
 
 ## Run
 
-- **Windows x64 installer (recommended):** download and run the verified `ThreatIntercept-Guard-0.3.9-Windows-x64-Setup.exe`. The current-user installation adds Guard to the Start menu and Windows installed apps. Uninstall preserves your Guard settings and quarantine. No Windows Authenticode signature is claimed. Verify the publisher-signed manifest and SHA-256; keep Defender enabled.
+- **Windows x64 installer (recommended):** download and run the verified `ThreatIntercept-Guard-0.3.10-Windows-x64-Setup.exe`. The current-user installation adds Guard to the Start menu and Windows installed apps. Uninstall preserves your Guard settings and quarantine. No Windows Authenticode signature is claimed. Verify the publisher-signed manifest and SHA-256; keep Defender enabled.
 - **Windows x64 standalone (optional):** extract the entire release archive and double-click `ThreatInterceptGuard.exe`; the `CLI` subfolder contains the terminal app. The standalone runtime is bundled; no Python or administrator privileges needed for basic scans. Unsigned Windows packages may display an unknown-publisher warning. Verify the signed official release manifest and package SHA-256 before use. Do not disable your existing antivirus.
 - **Linux x64 standalone:** extract the entire release archive and run `./ThreatInterceptGuard`. The native package is built on Ubuntu 24.04/glibc 2.39. A working X11/XWayland environment is required. Older glibc distributions and ARM should use the portable source package instead. Native CLI: `CLI/ThreatInterceptGuardCLI`.
 - **Linux portable source:** extract and run `./launch-guard.sh`; requires Python >=3.10 and Tk (`python3-tk` on Debian/Ubuntu). `./install-linux.sh` adds a per-user app-menu entry without root privileges. Windows source users can run `Launch Guard.cmd` with Python and Tk installed.
