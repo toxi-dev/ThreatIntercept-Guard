@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import tkinter as tk
-import webbrowser
 from tkinter import ttk, filedialog, messagebox, simpledialog
 from . import core, reviewed_intel as knowledge
 
@@ -176,12 +175,9 @@ def history_dialog(app):
         try:
             packet=knowledge.make_packet([rows[i]["sha256"] for i in ids],confirmed=True).decode("utf-8")
             popup.clipboard_clear();popup.clipboard_append(packet)
-            messagebox.showinfo("Contribution ready","Open the private ThreatIntercept review dashboard, sign in, and paste the packet into Guard intelligence. Nothing has been submitted.",parent=popup)
+            messagebox.showinfo("Contribution ready","Hash-only packet copied. Share it directly with a trusted reviewer if you choose. Nothing has been submitted or uploaded.",parent=popup)
         except Exception as exc:
             messagebox.showerror("Copy contribution",core.safe_display(str(exc)),parent=popup)
-    def open_dashboard():
-        if messagebox.askyesno("Private ThreatIntercept dashboard","Open the official private review dashboard in your default browser? No contribution or login data is transmitted by Guard.",parent=popup):
-            webbrowser.open("https://threat.toxitechnetwork.org/?view=guard",new=2)
     def import_selected():
         path=filedialog.askopenfilename(parent=popup,filetypes=[("Contribution JSON","*.json")])
         if not path:return
@@ -203,9 +199,7 @@ def history_dialog(app):
     copy=ttk.Button(controls,text="Copy selected",command=copy_selected);copy.pack(side="left",padx=(0,6))
     ttk.Button(controls,text="Import packet",command=import_selected).pack(side="left",padx=(0,6))
     ttk.Button(controls,text="Refresh",command=refresh).pack(side="right")
-    dash=ttk.Frame(body);dash.pack(fill="x",pady=(8,0))
-    ttk.Button(dash,text="Open private review dashboard",command=open_dashboard).pack(side="left")
-    ttk.Label(dash,text="Copy an approved packet, then import it after signing in.").pack(side="left",padx=8)
+    ttk.Label(body,text="Review and transfer packets locally. Nothing is submitted or uploaded automatically.",wraplength=680,justify="left").pack(anchor="w",pady=(8,0))
     refresh()
     return popup
 

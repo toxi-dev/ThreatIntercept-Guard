@@ -52,7 +52,7 @@ def exercise():
             assert app.nav["Overview"].cget("style")=="Selected.Nav.TButton"
             assert app.style.layout("Accent.TButton")[0][0].startswith("Guard.")
             assert app.style.layout("Surface.TFrame")[0][0].startswith("Guard.")
-            assert len(app._surface_images)>20
+            assert 0<len(app._surface_images)<=18  # pre-generated theme assets, loaded once
             # Real native start control with the worker replaced by a fixture.
             # No whole-machine path is enumerated by this smoke test.
             app.show("Monitor");root.update_idletasks();root.update()
@@ -83,6 +83,28 @@ def exercise():
             for name in app.nav:
                 app.show(name);root.update_idletasks();root.update()
                 assert app.page==name and app.body.winfo_children(),name
+            # Actual navigation controls: switch the permanent rail, then
+            # contextual tabs, without rebuilding an already active page.
+            for group,pages in app.groups.items():
+                app.rail[group].invoke();root.update_idletasks();root.update()
+                assert app.current_group==group
+                for name in pages:
+                    app.nav[name].invoke();root.update_idletasks();root.update()
+                    assert app.page==name and app.nav[name].winfo_ismapped()
+                    children=tuple(app.body.winfo_children())
+                    app.nav[name].invoke();root.update_idletasks();root.update()
+                    assert tuple(app.body.winfo_children())==children
+            # Resize/navigation bursts: leave the final layout settled with
+            # no runaway Configure loop, and verify controls remain clickable.
+            for w,h,name in ((860,580,"Overview"),(1100,700,"Monitor"),(900,620,"Scan"),(1250,830,"Overview")):
+                app.navigate(name);root.geometry(f"{w}x{h}+0+0")
+                for _ in range(3):root.update_idletasks();root.update()
+                assert app.nav[name].winfo_ismapped()
+                assert app.current_group==app.group_for[name]
+            before=app._layout_passes
+            for _ in range(20):root.update_idletasks();root.update()
+            assert app._layout_passes-before<=3,("unexpected layout churn",before,app._layout_passes)
+            assert all(button.winfo_ismapped() for button in app.rail.values())
             # Exercise sign-in opt-in without changing any real startup entry.
             with patch("guard.gui.login_startup.status",return_value={"state":"off","eligible":True,"detail":"Fixture"}),patch("guard.gui.login_startup.set_enabled") as login,patch("guard.gui.messagebox.askyesno",return_value=True):
                 app.show("Settings");root.update()

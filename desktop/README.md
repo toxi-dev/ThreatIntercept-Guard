@@ -165,4 +165,4 @@ CLI from an installed application: 'login-status', 'login-enable --confirm',
 fixed login invocation; running it without the matching active registration
 does not start protection.
 
-Review database: export or copy selected hash-only records after explicit consent, sign into the private ThreatIntercept dashboard, and submit for human review. Approved context packets can be downloaded and imported into Guard; no unreviewed claims or imported records grant quarantine/deletion authority. The dashboard neither receives automatic telemetry nor publishes an enforcement feed.
+Review database: export or copy selected hash-only records after explicit consent. Share a local JSON packet directly with a trusted reviewer if you choose. Imported context remains review-only; no unreviewed claim or imported record grants quarantine/deletion authority. Guard does not upload review packets automatically.
