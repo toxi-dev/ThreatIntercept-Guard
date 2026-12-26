@@ -70,7 +70,7 @@ class Controller:
             if self.enabled.get()!=row["enabled"]:self.enabled.set(row["enabled"])
             status=auto_updates.status_text(row)
             if self.status.get()!=status:self.status.set(status)
-            if self.checkbox is not None and self.checkbox.winfo_exists():self.checkbox.configure(state="normal")
+            if self.checkbox is not None and self.checkbox.winfo_exists() and str(self.checkbox.cget("state"))!="normal":self.checkbox.configure(state="normal")
             if self.pending is not None:
                 result=self.pending;self.pending=None
                 self.apply_verified(result,row["enabled"])

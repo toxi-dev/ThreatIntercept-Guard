@@ -45,7 +45,7 @@ class GuardApp:
         self.style.configure("Vertical.TScrollbar",background=PANEL2,troughcolor=BG,bordercolor=BG,arrowcolor=MUTED,lightcolor=PANEL2,darkcolor=PANEL2,arrowsize=10)
         self.style.configure("Horizontal.TScrollbar",background=PANEL2,troughcolor=BG,bordercolor=BG,arrowcolor=MUTED,lightcolor=PANEL2,darkcolor=PANEL2,arrowsize=10)
         self.setup_surfaces()
-        self._bar_running=False;self._layout_job=None;self._resize_job=None;self._page_reset=False
+        self._bar_running=False;self._layout_job=None;self._resize_job=None;self._page_reset=False;self._building_page=False;self._stats_next=0.
         self.mode=tk.StringVar(value="quick");self.privacy=tk.BooleanVar(value=True);self.history_enabled=tk.BooleanVar(value=True)
         self.engine=core.Engine();self.engine_text=tk.StringVar(value="Checking local malware engine…");self.defender_text=tk.StringVar(value="Checking Windows Defender status…" if os.name=="nt" else "Windows Defender is Windows-only");self.state=tk.StringVar(value="Ready")
         self.progress_path=tk.StringVar(value="No active scan");self.counts=core.summary_counter();self.last_summary=None;self.findings={};self.selected_roots=[];self.log_limit=4000
@@ -76,6 +76,13 @@ class GuardApp:
         # Load pre-generated antialiased 9-slice artwork. This removes
         # >300,000 Python pixel samples from every application launch.
         self._surface_images={}
+        # Win32 redraws separate native child windows while ttk's transparent
+        # stretched image elements can paint stale surfaces on page switches.
+        # Keep the identical controls and colour hierarchy with opaque native
+        # elements, rather than compositing transparent nine-slices on Windows.
+        if os.name=="nt":
+            self.setup_opaque_surfaces()
+            return
         def image(name):
             if name not in self._surface_images:
                 self._surface_images[name]=tk.PhotoImage(master=self.root,file=ASSETS/"ui"/(name+".png"))
@@ -106,6 +113,31 @@ class GuardApp:
             self.style.element_create(name,"image",image(asset),border=16,sticky="nsew")
             self.style.layout(style,[(name,{"sticky":"nsew"})])
             self.style.configure(style,background=BG)
+    def setup_opaque_surfaces(self):
+        layout=self.style.layout("TButton")
+        for name,base,fg,active,pressed,back,pad,bold in (
+            ("TButton",PANEL2,TEXT,"#39414C","#333B47",PANEL,(12,8),False),
+            ("Accent.TButton",RED,"#FFFFFF","#EB415E","#AC213C",PANEL,(12,8),True),
+            ("Hero.TButton",PANEL2,TEXT,"#39414C","#333B47",HERO,(12,8),False),
+            ("HeroAccent.TButton",RED,"#FFFFFF","#EB415E","#AC213C",HERO,(12,8),True),
+            ("Rail.TButton",SIDEBAR,MUTED,"#252932","#292E37",SIDEBAR,(4,4),False),
+            ("Selected.Rail.TButton",ACCENT_BG,TEXT,"#49313C","#432A36",SIDEBAR,(4,4),True),
+            ("Nav.TButton",BG,MUTED,"#242832","#2C303A",BG,(14,7),False),
+            ("Selected.Nav.TButton",PANEL,TEXT,"#242832","#2C303A",BG,(14,7),True),
+        ):
+            self.style.layout(name,layout)
+            self.style.configure(name,background=base,foreground=fg,width=0,padding=pad,
+                font=(FONT[0],10,"bold" if bold else "normal"),anchor="center",relief="flat",
+                borderwidth=1,bordercolor=base,lightcolor=base,darkcolor=base,focuscolor=MUTED)
+            self.style.map(name,background=[("disabled",back),("pressed",pressed),("active",active)],
+                foreground=[("disabled","#858A96"),("!disabled",fg)],
+                bordercolor=[("focus",MUTED),("active",active),("!active",base)],
+                lightcolor=[("active",active),("!active",base)],
+                darkcolor=[("active",active),("!active",base)])
+        native_frame=self.style.layout("TFrame")
+        for name,fill,border in (("Surface.TFrame",PANEL,BORDER),("Hero.TFrame",HERO,HERO_BORDER)):
+            self.style.layout(name,native_frame)
+            self.style.configure(name,background=fill,relief="flat",borderwidth=1,bordercolor=border,lightcolor=fill,darkcolor=fill)
     def surface(self,parent,hero=False,padx=22,pady=18):
         outer=ttk.Frame(parent,style="Hero.TFrame" if hero else "Surface.TFrame")
         outer.pack(fill="x",pady=(0,12))
@@ -266,7 +298,7 @@ class GuardApp:
     def schedule_layout(self,_event=None):
         # Geometry events coalesce. No unconditional Canvas writes and no
         # recursive widget-tree walk on ongoing scan/monitor text changes.
-        if self._layout_job is None:self._layout_job=self.root.after_idle(self.layout_page)
+        if not self._building_page and self._layout_job is None:self._layout_job=self.root.after_idle(self.layout_page)
     def layout_page(self):
         self._layout_job=None
         if self.closed or not self.body.winfo_exists():return
@@ -314,7 +346,33 @@ class GuardApp:
             self.canvas.yview_moveto(0);self._page_reset=False
         elif changed and at_bottom:self.canvas.yview_moveto(1)
     def show(self,page):
-        previous=self.page;self.page=page
+        # Construct the new page while it is completely unmapped.  Win32
+        # otherwise draws each new native child as the old children disappear,
+        # briefly mixing the previous page, new panels and stale scrollbars.
+        # Commit a single Canvas window-content swap only after construction.
+        # Keep the prior page visible during construction; no update() pumping.
+        previous=self.page;old_body=self.body
+        new_body=self.frame(self.canvas,BG)
+        self.body=new_body;self.page=page;self._building_page=True
+        old_bar_running=self._bar_running
+        self._bar_running=False
+        try:
+            getattr(self,"page_"+page.lower())()
+        except BaseException:
+            self.body=old_body;self.page=previous;self._bar_running=old_bar_running
+            new_body.destroy()
+            raise
+        finally:
+            self._building_page=False
+        if self._layout_job is not None:
+            self.root.after_cancel(self._layout_job);self._layout_job=None
+        new_body.bind("<Configure>",self.schedule_layout)
+        # Replacing the whole attached frame avoids a visible intermediate
+        # page containing only some of the new controls.
+        width=max(1,self.canvas.winfo_width())
+        self.canvas.itemconfigure(self.body_window,window=new_body,width=width,height=0)
+        old_body.destroy()
+        self._layout_width=width
         group=self.group_for[page];self.group_last[group]=page
         self.header.configure(text={"Overview":"Security centre","Web":"Web protection","Link":"Link checker","Breach":"Breach check","Processes":"Process activity","Health":"Device health","Monitor":"Live protection","Scan":"Scan centre","Results":"Threat findings","History":"Activity","Settings":"Preferences"}.get(page,page))
         self.eyebrow.configure(text=group.upper())
@@ -332,9 +390,6 @@ class GuardApp:
         if previous in self.nav and previous!=page:
             self.nav[previous].configure(style="Nav.TButton");self.nav_marks[previous].configure(bg=BG)
         self.nav[page].configure(style="Selected.Nav.TButton");self.nav_marks[page].configure(bg=RED)
-        self._bar_running=False
-        for child in self.body.winfo_children():child.destroy()
-        getattr(self,"page_"+page.lower())()
         self._wrap_dirty=True;self._page_reset=True
         self.canvas.yview_moveto(0)
         self.schedule_layout()
@@ -1057,9 +1112,11 @@ class GuardApp:
         if self.page=="Results" and self.results_stats.winfo_exists():self.results_stats.configure(text=self.stats_string())
     def sync_progress(self):
         if self.page!="Scan":return
-        self.current.configure(text=self.progress_path.get());self.live.configure(text=self.stats_string())
-        self.start_button.configure(state="disabled" if self.scan_running or self.update_running or self.monitor_running else "normal"); self.stop_button.configure(state="normal" if self.scan_running else "disabled")
-        if self.scan_running and not self._bar_running:self.bar.start(20);self._bar_running=True
+        for widget,value in ((self.current,self.progress_path.get()),(self.live,self.stats_string())):
+            if widget.cget("text")!=value:widget.configure(text=value)
+        for widget,state in ((self.start_button,"disabled" if self.scan_running or self.update_running or self.monitor_running else "normal"),(self.stop_button,"normal" if self.scan_running else "disabled")):
+            if str(widget.cget("state"))!=state:widget.configure(state=state)
+        if self.scan_running and not self._bar_running:self.bar.start(45);self._bar_running=True
         elif not self.scan_running and self._bar_running:self.bar.stop();self.bar.configure(value=0);self._bar_running=False
     def background_action(self,action,func,allow_monitor=False):
         if self.scan_running or self.update_running or (self.monitor_running and not allow_monitor):return
@@ -1094,7 +1151,8 @@ class GuardApp:
         threading.Thread(target=job,daemon=True).start();self.show("Updates")
     def drain(self):
         if self.closed:return
-        deadline=time.monotonic()+.018
+        deadline=time.monotonic()+.012
+        next_path=None
         for _ in range(160):
             if time.monotonic()>=deadline:break
             try:q=self.queue.get_nowait()
@@ -1114,7 +1172,7 @@ class GuardApp:
                 done,total=q[1:];self.update_progress.set(f"{format_bytes(done)} of {format_bytes(total)} · {done*100//total}%")
                 if hasattr(self,"upbar") and self.upbar.winfo_exists():self.upbar.configure(value=done*100/total)
             elif typ=="result":
-                item,c=q[1:];self.counts=c;self.progress_path.set(core.safe_display(item.path))
+                item,c=q[1:];self.counts=c;next_path=core.safe_display(item.path)
                 if item.status in {"detected","review","incomplete","errors","skipped"}:
                     if len(self.findings)<self.log_limit:
                         iid=str(len(self.findings));self.findings[iid]=item
@@ -1127,6 +1185,7 @@ class GuardApp:
                             if self.page=="Results":
                                 self.result_table.delete(old);self.insert_finding(old,item)
             elif typ=="done":
+                next_path=None
                 self.scan_running=False;self.last_summary=q[1];self.counts=q[1]["counts"]
                 self.state.set("CANCELLED" if q[1]["cancelled"] else "SCAN FINISHED");self.progress_path.set(("Scan stopped." if q[1]["cancelled"] else "Scan finished.")+" "+q[2])
                 if self.page=="Overview":self.refresh_overview()
@@ -1163,7 +1222,10 @@ class GuardApp:
                 if action in ("Import intelligence","Remove intelligence","MalwareBazaar update"):self.metadata_refresh()
                 if action in ("Signature update","Malware engine setup"):self.probe_engine()
                 if action=="Defender definition update":self.refresh_defender_status()
-        if self.scan_running:self.stats_update()
+        if next_path is not None and self.scan_running and self.progress_path.get()!=next_path:self.progress_path.set(next_path)
+        now=time.monotonic()
+        if self.scan_running and now>=self._stats_next:
+            self.stats_update();self._stats_next=now+.25
         self.refresh_background()
         now=time.monotonic()
         feed=self._feed_load.take()

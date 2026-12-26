@@ -80,9 +80,27 @@ def exercise():
             from tkinter import ttk
             assert isinstance(app.nav["Overview"],ttk.Button)
             assert app.nav["Overview"].cget("style")=="Selected.Nav.TButton"
-            assert app.style.layout("Accent.TButton")[0][0].startswith("Guard.")
-            assert app.style.layout("Surface.TFrame")[0][0].startswith("Guard.")
-            assert 0<len(app._surface_images)<=18  # pre-generated theme assets, loaded once
+            if os.name=="nt":
+                assert not app.style.layout("Accent.TButton")[0][0].startswith("Guard.")
+                assert not app.style.layout("Surface.TFrame")[0][0].startswith("Guard.")
+                assert not app._surface_images, "Windows must not composite transparent nine-slice surfaces"
+            else:
+                assert app.style.layout("Accent.TButton")[0][0].startswith("Guard.")
+                assert app.style.layout("Surface.TFrame")[0][0].startswith("Guard.")
+                assert 0<len(app._surface_images)<=18
+            previous=app.body
+            real_monitor=app.page_monitor
+            def invisible_construction():
+                assert previous.winfo_ismapped()
+                assert not app.body.winfo_ismapped()
+                real_monitor()
+                assert not app.body.winfo_ismapped()
+            with patch.object(app,"page_monitor",side_effect=invisible_construction):
+                app.show("Monitor")
+            root.update()
+            assert app.body.winfo_ismapped() and not previous.winfo_exists()
+            assert app.canvas.itemcget(app.body_window,"window")==str(app.body)
+            app.show("Overview");root.update()
             # Real native start control with the worker replaced by a fixture.
             # No whole-machine path is enumerated by this smoke test.
             app.show("Monitor");root.update_idletasks();root.update()
