@@ -37,9 +37,9 @@ jobs:
         run: |
           set -eu
           mkdir -p screens
-          gh release download android-v0.1.15 --repo toxi-dev/ThreatIntercept-Guard --pattern ThreatIntercept-Guard-Android-0.1.15.apk --output "$RUNNER_TEMP/guard.apk"
+          gh release download android-v0.1.16 --repo toxi-dev/ThreatIntercept-Guard --pattern ThreatIntercept-Guard-Android-0.1.16.apk --output "$RUNNER_TEMP/guard.apk"
           unset GH_TOKEN
-          echo "8c04d00473f84533020efc5bb83a58380e06150bf61add7e15625917da4d9dd8  $RUNNER_TEMP/guard.apk" | sha256sum -c
+          echo "8ef3aa5424bebfa8aeb2fc04666a433aae8d9486b24be86c88d5c074b9e59106  $RUNNER_TEMP/guard.apk" | sha256sum -c
           echo no | avdmanager create avd --force --name guard-qa --package 'system-images;android-35;google_apis;x86_64' --device pixel_6
           emulator -avd guard-qa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 2048 > screens/emulator.log 2>&1 &
           timeout 300 adb wait-for-device
@@ -53,11 +53,11 @@ jobs:
           adb shell settings put global animator_duration_scale 0
           sleep 20
           adb shell am force-stop com.google.android.apps.nexuslauncher || true
-          curl -fsSL --retry 2 -o "$RUNNER_TEMP/guard-prev.apk" https://github.com/toxi-dev/ThreatIntercept-Guard/releases/download/android-v0.1.14/ThreatIntercept-Guard-Android-0.1.14.apk
-          echo "451dca04163c1b4de0239939772d5eef73e8ed1070da3a180e9821abf8deec4d  $RUNNER_TEMP/guard-prev.apk" | sha256sum -c
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/guard-prev.apk" https://github.com/toxi-dev/ThreatIntercept-Guard/releases/download/android-v0.1.15/ThreatIntercept-Guard-Android-0.1.15.apk
+          echo "8c04d00473f84533020efc5bb83a58380e06150bf61add7e15625917da4d9dd8  $RUNNER_TEMP/guard-prev.apk" | sha256sum -c
           adb install "$RUNNER_TEMP/guard-prev.apk"
           adb install -r "$RUNNER_TEMP/guard.apk"
-          adb shell dumpsys package org.threatintercept.guard | grep 'versionCode=16 '
+          adb shell dumpsys package org.threatintercept.guard | grep 'versionCode=17 '
           adb shell am start -W -n org.threatintercept.guard/.MainActivity
           sleep 5
           cat > /tmp/ui.py <<'PY'
@@ -167,6 +167,23 @@ jobs:
           assert any(x and 'Local reviewed records / export' in x for x in labels(root)),labels(root)
           assert not any(x and ('private review dashboard' in x.lower() or 'threat.toxitechnetwork.org' in x.lower()) for x in labels(root)),labels(root)
           print('PASS: native privacy screen, masked input/clear, reviewed knowledge import/export entrypoints; no password network lookup or raw data sent')
+          subprocess.run(['adb','shell','input','keyevent','4'],check=True);time.sleep(2)
+          for attempt in range(10):
+           root=capture('update-controls')
+           if 'Check for update' in labels(root):break
+           subprocess.run(['adb','shell','input','swipe','500','1750','500','750','350'],check=True);time.sleep(1)
+          else:raise AssertionError('Guard update card not reachable')
+          assert 'Cancel update operation' in labels(root),labels(root)
+          install=next(e for e in root.iter('node') if e.get('text')=='Install verified update')
+          assert install.get('enabled')=='false',install.attrib
+          assert tap(root,'Check for update')
+          for attempt in range(15):
+           root=capture('update-result')
+           if any(x and ('Could not check for app updates:' in x or 'up to date' in x or 'signature verified' in x) for x in labels(root)):break
+           time.sleep(2)
+          else:raise AssertionError('Signed update check never returned')
+          assert 'Scan centre' not in labels(root),labels(root)
+          print('PASS: update controls and signed-channel check stay on More, do not start an inspection; candidate feed may still point to previous release')
           subprocess.run(['adb','shell','am','start','-W','-a','android.intent.action.SEND','-t','text/plain','--es','android.intent.extra.TEXT','https://guard-test.invalid','-n','org.threatintercept.guard/.LinkCheckActivity'],check=True);time.sleep(3)
           root=capture('shared-link');assert any(x and 'Test domain detected' in x for x in labels(root)),labels(root)
           assert any(x and 'not opened or uploaded' in x for x in labels(root)),labels(root)
@@ -181,6 +198,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: Guard-Android-0.1.15-native-screens
+          name: Guard-Android-0.1.16-native-screens
           path: screens/
           if-no-files-found: warn

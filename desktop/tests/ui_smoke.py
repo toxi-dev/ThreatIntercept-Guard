@@ -228,6 +228,16 @@ def exercise():
                 top=app.nav_canvas.winfo_rooty()
                 bottom=top+app.nav_canvas.winfo_height()
                 assert top<=nav.winfo_rooty()+2 and nav.winfo_rooty()+nav.winfo_height()<=bottom+2,(name,nav.winfo_rooty(),top,bottom)
+            app.show("Updates");root.update();body=app.body
+            app.canvas.yview_moveto(.7);root.update()
+            prior=app.canvas.yview()[0]
+            app.queue.put(("download_progress",55,100));app.drain()
+            assert app.update_percent.get()==55
+            app.queue.put(("action","App update check",True,{"version":"0.3.13","version_code":16,"available":True,"artifact":{"name":"QA.tar.gz"}}))
+            app.drain();assert app.body is body and abs(app.canvas.yview()[0]-prior)<.01
+            app.show("Overview");app.show("Updates");root.update()
+            assert app.update_percent.get()==55 and app.upbar.cget("variable")==str(app.update_percent)
+            app.release=None;app.update_percent.set(0);app.update_status.set("Not checked yet")
             # A new page starts at its true top, regardless of whether all
             # its controls fit in this platform's current font/DPI geometry.
             app.show("Updates")
@@ -299,8 +309,8 @@ def exercise():
             if os.name=="nt":
                 # Real update action requests safe termination, waits for lifetime
                 # lock release, then uses mocked signed installer handoff.
-                release={"version":"0.3.12","version_code":15,"platform":"windows-x64","available":True,
-                         "artifact":{"name":"ThreatIntercept-Guard-0.3.12-Windows-x64-Setup.exe","size":100}}
+                release={"version":"0.3.13","version_code":16,"platform":"windows-x64","available":True,
+                         "artifact":{"name":"ThreatIntercept-Guard-0.3.13-Windows-x64-Setup.exe","size":100}}
                 staged=Path(home)/release["artifact"]["name"]
                 app.release=release;app.show("Updates")
                 def verify_inactive(*a,**kw):

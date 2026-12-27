@@ -50,7 +50,7 @@ class GuardApp:
         self.engine=core.Engine();self.engine_text=tk.StringVar(value="Checking local malware engine…");self.defender_text=tk.StringVar(value="Checking Windows Defender status…" if os.name=="nt" else "Windows Defender is Windows-only");self.state=tk.StringVar(value="Ready")
         self.progress_path=tk.StringVar(value="No active scan");self.counts=core.summary_counter();self.last_summary=None;self.findings={};self.selected_roots=[];self.log_limit=4000
         self.queue=queue.Queue(maxsize=256);self.cancel=threading.Event();self.worker=None;self.page=None;self.scan_running=False;self.update_running=False;self.closed=False;self.row_map={}
-        self.nav={};self.release=None;self.install_request=None;self.staged_installer=None;self.update_status=tk.StringVar(value="Not checked yet");self.update_progress=tk.StringVar(value="");self.last_action=tk.StringVar(value="No recent update");self.engine_available=False;self.defender_available=False;self.defender_busy=False;self.defender_next=0.;self.update_kind=""
+        self.nav={};self.release=None;self.install_request=None;self.staged_installer=None;self.update_status=tk.StringVar(value="Not checked yet");self.update_progress=tk.StringVar(value="");self.update_percent=tk.DoubleVar(value=0);self.last_action=tk.StringVar(value="No recent update");self.engine_available=False;self.defender_available=False;self.defender_busy=False;self.defender_next=0.;self.update_kind=""
         self.monitor_running=True;self.monitor_session=None;self.monitor_phase="unknown";self.monitor_next=0.;self.monitor_alert_poll=0.;self.monitor_roots=[];self.monitor_scope=tk.StringVar(value="device");self.monitor_policy=tk.StringVar(value="notify");self.monitor_review=tk.BooleanVar(value=False);self.monitor_native=tk.BooleanVar(value=True);self.monitor_processes=tk.BooleanVar(value=False);self.monitor_process_status=tk.StringVar(value="Background process observation off");self.monitor_status=tk.StringVar(value="Checking background protection…");self.monitor_detail=tk.StringVar(value="Whole-device scope selected. Turn on monitoring to begin.");self.monitor_notice=tk.StringVar(value="");self.monitor_alerts=[];self.monitor_events=0;self.monitor_health=None;self.monitor_started=0.
         self.web_loading=True;self.web_store=web.ListStore(Path.home()/".threatintercept-guard"/"web-domains.txt",load=False);self.web_proxy=None;self.web_busy=False;self.web_auto=tk.BooleanVar(value=False);self.web_next=0.;self.web_last_block=0;self.web_bell=0.;self.web_footer=tk.StringVar(value="Web DNS proxy off");self.web_status=tk.StringVar(value="Local DNS proxy off");self.web_ip=tk.StringVar();self.web_name=tk.StringVar()
         self._monitor_poll=Poll();self._metadata_poll=Poll();self._feed_load=Poll();self._metadata_next=0.;self.cached_history_summary=None;self.cached_intel_text="Checking local indicators…";self._last_observation=time.monotonic()
@@ -605,7 +605,7 @@ class GuardApp:
             for widget,num in zip(self.overview_metrics,("files","detected","review")):
                 if not widget.winfo_exists():continue
                 value=counts.get(num,0)
-                if num=="review":value+=counts.get("incomplete",0)+counts.get("errors",0)
+                if num=="review":value+=counts.get("incomplete",0)+counts.get("errors",0)+counts.get("skipped",0)+counts.get("hash_only",0)
                 shown=f"{value:,}" if counts else "—"
                 if widget.cget("text")!=shown:widget.configure(text=shown)
         if hasattr(self,"overview_feed") and self.overview_feed.get()!=self.cached_intel_text:self.overview_feed.set(self.cached_intel_text)
@@ -942,13 +942,13 @@ class GuardApp:
         self.label(app,"INSTALLED VERSION",8,MUTED,PANEL,True).pack(anchor="w",pady=(12,3))
         self.label(app,__version__,23,TEXT,PANEL,True).pack(anchor="w")
         tk.Label(app,textvariable=self.update_status,bg=PANEL,fg=MUTED,font=(FONT[0],10),anchor="w",wraplength=730,justify="left").pack(fill="x",pady=(3,8))
-        a=self.frame(app);a.pack(fill="x");ttk.Button(a,text="Check for updates",style="Accent.TButton",command=self.check_app_update).pack(side="left",padx=(0,8))
-        install_label="Install verified update" if self.staged_installer else "Download & install" if os.name=="nt" and self.release and self.release["artifact"]["name"].endswith("-Setup.exe") else "Download verified update"
-        ttk.Button(a,text=install_label,command=self.download_update,state="normal" if self.release and self.release.get('available') and not self.update_running and not self.install_request else "disabled").pack(side="left",padx=(0,8))
+        a=self.frame(app);a.pack(fill="x");self.update_check_button=ttk.Button(a,text="Check for updates",style="Accent.TButton",command=self.check_app_update);self.update_check_button.pack(side="left",padx=(0,8))
+        self.update_install_button=ttk.Button(a,command=self.download_update);self.update_install_button.pack(side="left",padx=(0,8))
         if os.name=="nt":self.label(app,"Signed installer updates run directly from Guard and reopen the new app. No folder selection needed.",9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w",pady=(5,0))
-        if self.update_running:ttk.Button(a,text="Stop current task",command=self.cancel.set).pack(side="left")
+        self.update_cancel_button=ttk.Button(a,text="Stop current task",command=lambda:self.cancel.set());self.update_cancel_button.pack(side="left")
         tk.Label(app,textvariable=self.update_progress,bg=PANEL,fg=GREEN,font=(FONT[0],9),anchor="w").pack(fill="x")
-        if self.update_running and self.update_kind=="download":self.upbar=ttk.Progressbar(app,mode="determinate",maximum=100);self.upbar.pack(fill="x",pady=(6,0))
+        self.upbar=ttk.Progressbar(app,mode="determinate",maximum=100,variable=self.update_percent);self.upbar.pack(fill="x",pady=(6,0))
+        self.refresh_update_controls()
         self.auto_update.controls(app)
         c=self.card("Malware engine & definitions","Install or refresh the real local signature engine. Guard does not change Microsoft Defender.")
         tk.Label(c,textvariable=self.engine_text,bg=PANEL,fg=TEXT,font=(FONT[0],10),wraplength=730,justify="left",anchor="w").pack(fill="x",pady=(6,6))
@@ -968,6 +968,17 @@ class GuardApp:
         self.label(t,"Feed matches are review-only. No on-device file or hash is sent to any feed.",9,MUTED,PANEL,wraplength=730).pack(anchor="w",pady=(7,0))
         from . import reviewed_ui
         reviewed_ui.controls(self,t)
+    def refresh_update_controls(self):
+        # Keep the existing page and therefore scroll position, focus and progress.
+        if self.page!="Updates" or not hasattr(self,"update_check_button") or not self.update_check_button.winfo_exists():return
+        busy=self.update_running or self.scan_running or bool(self.install_request)
+        label="Install verified update" if self.staged_installer else "Download & install" if os.name=="nt" and self.release and self.release["artifact"]["name"].endswith("-Setup.exe") else "Download verified update"
+        def change(widget,**values):
+            delta={k:v for k,v in values.items() if str(widget.cget(k))!=v}
+            if delta:widget.configure(**delta)
+        change(self.update_check_button,state="disabled" if busy else "normal")
+        change(self.update_install_button,text=label,state="normal" if not busy and (self.staged_installer or (self.release and self.release.get("available"))) else "disabled")
+        change(self.update_cancel_button,state="normal" if self.update_running else "disabled")
     def page_settings(self):
         startup=self.card("Protection at sign-in","Optional per-user startup. Guard starts a fresh whole-device background session in notification-only mode. No automatic isolation, deletion, or process observation is carried over.")
         info=login_startup.status()
@@ -1017,13 +1028,13 @@ class GuardApp:
         p=filedialog.askdirectory(parent=self.root,title="Choose a folder for the verified release package")
         if not p:return
         if not messagebox.askyesno("Download signed update",f"Download {a['name']} ({format_bytes(a['size'])}) from the official release channel? Guard verifies the signature and package digest. You install this portable package yourself; no existing files will be overwritten.",parent=self.root):return
-        self.cancel=threading.Event();self.update_kind="download";self.update_progress.set("Starting verified download…")
+        self.cancel=threading.Event();self.update_kind="download";self.update_percent.set(0);self.update_progress.set("Starting verified download…")
         self.background_action("App update download",lambda:updates.verified_download(a,p,self.cancel,release_config.ALLOWED_HOSTS,lambda n,total:self.queue.put(("download_progress",n,total))))
         self.show("Updates")
     def start_windows_download(self):
         if not self.install_request or self.scan_running or self.update_running or self.monitor_running:return
         release=self.install_request
-        self.cancel=threading.Event();self.update_kind="download";self.update_progress.set("Starting verified installer download…")
+        self.cancel=threading.Event();self.update_kind="download";self.update_percent.set(0);self.update_progress.set("Starting verified installer download…")
         self.background_action("Windows update download",lambda:updates.stage_windows_installer(release,self.cancel,lambda n,total:self.queue.put(("download_progress",n,total))))
         self.show("Updates")
     def install_staged_update(self):
@@ -1170,7 +1181,7 @@ class GuardApp:
             elif typ=="engine_progress":self.update_progress.set(q[1])
             elif typ=="download_progress":
                 done,total=q[1:];self.update_progress.set(f"{format_bytes(done)} of {format_bytes(total)} · {done*100//total}%")
-                if hasattr(self,"upbar") and self.upbar.winfo_exists():self.upbar.configure(value=done*100/total)
+                self.update_percent.set(min(100,max(0,done*100/total)) if total else 0)
             elif typ=="result":
                 item,c=q[1:];self.counts=c;next_path=core.safe_display(item.path)
                 if item.status in {"detected","review","incomplete","errors","skipped"}:
@@ -1205,20 +1216,21 @@ class GuardApp:
                         self.staged_installer=(data,release)
                         if self.install_staged_update():return
                     else:
-                        self.update_progress.set("Download incomplete — no verified installer started")
+                        self.update_percent.set(0);self.update_progress.set("Download incomplete — no verified installer started")
                         messagebox.showwarning(action,str(data),parent=self.root)
                 elif action=="App update download":
                     if ok:
-                        self.update_progress.set("Verified download complete")
+                        self.update_percent.set(100);self.update_progress.set("Verified download complete")
                         install="Close Guard, then run the verified Setup EXE to install the new version." if str(data).lower().endswith(".exe") else "Stop background protection, close Guard, extract the package and launch the new version."
                         messagebox.showinfo(action,f"Downloaded and verified:\n{data}\n\n{install} Existing installation has not been changed.")
-                    else:self.update_progress.set("Download incomplete — no verified package saved");messagebox.showwarning(action,str(data))
+                    else:self.update_percent.set(0);self.update_progress.set("Download incomplete — no verified package saved");messagebox.showwarning(action,str(data))
                 elif ok:
                     if action=="Defender custom scan":
                         messagebox.showinfo(action,data["result"]+"\n"+data["note"]+"\n"+data["output"][-1300:])
                     else:messagebox.showinfo(action,data if isinstance(data,str) else core.safe_display(data.get("original","")))
                 else:messagebox.showwarning(action,str(data))
-                self.show(self.page)
+                if action in ("App update check","Windows update download","App update download"):self.refresh_update_controls()
+                elif self.page in ("Updates","Quarantine","Results") and action not in ("Signature update","Malware engine setup","Defender definition update"):self.show(self.page)
                 if action in ("Import intelligence","Remove intelligence","MalwareBazaar update"):self.metadata_refresh()
                 if action in ("Signature update","Malware engine setup"):self.probe_engine()
                 if action=="Defender definition update":self.refresh_defender_status()
@@ -1257,7 +1269,7 @@ class GuardApp:
                 except Exception:review="Reviewed knowledge unavailable"
                 return (history[-1] if history else None,overview,title,details,review)
             if self._metadata_poll.request(metadata):self._metadata_next=now+30
-        self.refresh_overview();self.refresh_web_status();self.auto_update.tick()
+        self.refresh_overview();self.refresh_web_status();self.auto_update.tick();self.refresh_update_controls()
         if os.name=="nt" and time.monotonic()>=self.defender_next:self.refresh_defender_status()
         if not self.closed:self.root.after(20 if not self.queue.empty() else 100,self.drain)
     def metadata_refresh(self):

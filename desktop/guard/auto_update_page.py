@@ -95,4 +95,4 @@ class Controller:
         app.release=release
         app.update_status.set(f"Version {release['version']} available · Publisher signature verified")
         if app.page=="Updates":
-            app.show("Updates")
+            app.refresh_update_controls()
