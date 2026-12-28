@@ -15,7 +15,7 @@ import android.widget.TextView;
 
 /** Shared native Android visual language. No external UI library or hidden data access. */
 final class GuardUi {
-    static final int BG=0xff101215, NAV=0xff17191e, CARD=0xff1a1d23, INSET=0xff12151a,
+    static final int BG=0xff15171a, NAV=0xff15171a, CARD=0xff15171a, INSET=0xff202328,
         BORDER=0xff30343b, WHITE=0xfff4f5f7, MUTED=0xffb7beca, RED=0xffe33a52,
         AMBER=0xffffc27a, GREEN=0xff75dcb1;
     private GuardUi(){}
@@ -38,16 +38,17 @@ final class GuardUi {
     static void replaceText(TextView view,CharSequence value){if(!TextUtils.equals(view.getText(),value))view.setText(value);}
     static Button button(Context c,String title,boolean primary,Runnable action){
         Button b=new Button(c);b.setText(title);b.setAllCaps(false);b.setTextSize(15);b.setTypeface(Typeface.create("sans-serif-medium",0));b.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{0xff9297a1,WHITE}));
-        b.setPadding(dp(c,13),dp(c,11),dp(c,13),dp(c,11));b.setMinHeight(dp(c,50));b.setMinimumHeight(dp(c,50));b.setGravity(Gravity.CENTER);b.setElevation(0f);b.setStateListAnimator(null);
+        b.setPadding(dp(c,13),dp(c,9),dp(c,13),dp(c,9));b.setMinHeight(dp(c,48));b.setMinimumHeight(dp(c,48));b.setGravity(Gravity.CENTER);b.setElevation(0f);b.setStateListAnimator(null);
         StateListDrawable backgrounds=new StateListDrawable();
-        backgrounds.addState(new int[]{-android.R.attr.state_enabled},surface(c,0xff262931,22,0));
-        backgrounds.addState(new int[]{},ripple(c,primary?0xffc32943:0xff252931,primary?0xffd74c63:0,22));
+        backgrounds.addState(new int[]{-android.R.attr.state_enabled},surface(c,0xff262931,8,0));
+        backgrounds.addState(new int[]{},ripple(c,primary?0xffb92b40:0xff202328,primary?0:0xff464b52,8));
         b.setBackground(backgrounds);b.setOnClickListener(v->action.run());return b;
     }
     static LinearLayout card(Context c,LinearLayout parent,String title){
-        LinearLayout l=column(c);l.setPadding(dp(c,16),dp(c,15),dp(c,16),dp(c,16));l.setBackground(surface(c,CARD,22,0));
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(c,12);parent.addView(l,p);
-        TextView h=label(c,title,18,WHITE,true);h.setPadding(0,0,0,dp(c,8));if(android.os.Build.VERSION.SDK_INT>=28)h.setAccessibilityHeading(true);l.addView(h);return l;
+        LinearLayout l=column(c);l.setPadding(0,dp(c,14),0,dp(c,16));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);parent.addView(l,p);
+        separator(c,l);
+        TextView h=label(c,title,18,WHITE,true);h.setPadding(0,dp(c,12),0,dp(c,6));if(android.os.Build.VERSION.SDK_INT>=28)h.setAccessibilityHeading(true);l.addView(h);return l;
     }
     static void separator(Context c,LinearLayout parent){View divider=new View(c);divider.setBackgroundColor(BORDER);parent.addView(divider,new LinearLayout.LayoutParams(-1,dp(c,1)));}
     /** On wider devices constrain content measure, not font scale or app navigation. */

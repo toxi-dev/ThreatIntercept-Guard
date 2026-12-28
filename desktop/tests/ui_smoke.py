@@ -253,7 +253,7 @@ def exercise():
             prior=app.canvas.yview()[0]
             app.queue.put(("download_progress",55,100));app.drain()
             assert app.update_percent.get()==55
-            app.queue.put(("action","App update check",True,{"version":"0.3.16","version_code":19,"available":True,"artifact":{"name":"QA.tar.gz"}}))
+            app.queue.put(("action","App update check",True,{"version":"0.3.17","version_code":20,"available":True,"artifact":{"name":"QA.tar.gz"}}))
             app.drain();assert app.body is body and abs(app.canvas.yview()[0]-prior)<.01
             app.show("Overview");app.show("Updates");root.update()
             assert app.update_percent.get()==55 and app.upbar.cget("variable")==str(app.update_percent)
@@ -329,16 +329,20 @@ def exercise():
             if os.name=="nt":
                 # Real update action requests safe termination, waits for lifetime
                 # lock release, then uses mocked signed installer handoff.
-                release={"version":"0.3.16","version_code":19,"platform":"windows-x64","available":True,
-                         "artifact":{"name":"ThreatIntercept-Guard-0.3.16-Windows-x64-Setup.exe","size":100}}
+                release={"version":"0.3.17","version_code":20,"platform":"windows-x64","available":True,
+                         "artifact":{"name":"ThreatIntercept-Guard-0.3.17-Windows-x64-Setup.exe","size":100}}
                 staged=Path(home)/release["artifact"]["name"]
                 app.release=release;app.show("Updates")
+                assert core.access_mode() in ("normal","admin_limited","elevated"),core.access_mode()
+                with patch.object(core,"elevated",return_value=True),patch("guard.gui.messagebox.showinfo") as access_warning,patch("guard.gui.updates.stage_windows_installer",side_effect=AssertionError("Elevated install attempted")):
+                    app.download_update()
+                    access_warning.assert_called_once()
                 def verify_inactive(*a,**kw):
                     assert not background.snapshot()["active"],background.snapshot()
                     return staged
                 # Shared maintenance gate held by download ensures that a new
                 # monitor cannot appear between verification and staging.
-                with patch("guard.gui.updates.windows_update_artifact",return_value=release["artifact"]),patch("guard.gui.updates.stage_windows_installer",side_effect=verify_inactive) as download,patch("guard.gui.updates.launch_windows_installer") as handoff,patch("guard.gui.filedialog.askdirectory",side_effect=AssertionError("Windows update opened a folder picker")),patch("guard.gui.messagebox.askyesno",return_value=True),patch.object(root,"destroy") as close:
+                with patch.object(core,"elevated",return_value=False),patch("guard.gui.updates.windows_update_artifact",return_value=release["artifact"]),patch("guard.gui.updates.stage_windows_installer",side_effect=verify_inactive) as download,patch("guard.gui.updates.launch_windows_installer") as handoff,patch("guard.gui.filedialog.askdirectory",side_effect=AssertionError("Windows update opened a folder picker")),patch("guard.gui.messagebox.askyesno",return_value=True),patch.object(root,"destroy") as close:
                     app.download_update()
                     deadline=time.monotonic()+35
                     while not app.closed and time.monotonic()<deadline:

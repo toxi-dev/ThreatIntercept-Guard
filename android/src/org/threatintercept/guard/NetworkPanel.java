@@ -151,9 +151,9 @@ final class NetworkPanel implements AutoCloseable {
         GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(dp(radius));if(border!=0)g.setStroke(dp(1),border);return g;
     }
     private LinearLayout panel(LinearLayout parent,String name,int color) {
-        LinearLayout l=column();l.setBackground(GuardUi.surface(a,CARD,18,BORDER));l.setPadding(dp(16),dp(15),dp(16),dp(16));
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(12);parent.addView(l,p);
-        TextView cap=label(l,name,11,color,true);cap.setLetterSpacing(.10f);if(Build.VERSION.SDK_INT>=28)cap.setAccessibilityHeading(true);cap.setPadding(0,0,0,dp(8));return l;
+        LinearLayout l=column();l.setPadding(0,dp(14),0,dp(16));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);parent.addView(l,p);GuardUi.separator(a,l);
+        TextView cap=label(l,name,16,GuardUi.WHITE,true);if(Build.VERSION.SDK_INT>=28)cap.setAccessibilityHeading(true);cap.setPadding(0,0,0,dp(8));return l;
     }
     private TextView label(LinearLayout parent,String val,int size,int color,boolean bold) {
         TextView v=new TextView(a);v.setText(val);v.setTextSize(size);v.setTextColor(color);v.setLineSpacing(dp(2),1f);
@@ -161,7 +161,7 @@ final class NetworkPanel implements AutoCloseable {
         parent.addView(v,new LinearLayout.LayoutParams(-1,-2));return v;
     }
     private LinearLayout metric(LinearLayout row,String name,int color) {
-        LinearLayout l=column();l.setPadding(dp(10),dp(8),dp(10),dp(8));l.setBackground(GuardUi.surface(a,GuardUi.INSET,12,0));
+        LinearLayout l=column();l.setPadding(dp(10),dp(8),dp(10),dp(8));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(0,dp(4),dp(5),dp(8));row.addView(l,p);
         label(l,name,11,color,true);return l;
     }

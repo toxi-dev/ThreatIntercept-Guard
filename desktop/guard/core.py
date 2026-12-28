@@ -404,12 +404,55 @@ def read_history():
 def record_history(summary):
     ensure_private_dir(STATE)
     atomic_json(STATE/"history.json",(read_history()+[summary])[-50:])
-def elevated():
-    if os.name!="nt":return os.geteuid()==0
+def _windows_token_access():
+    """Query the process access token, not account-group membership."""
+    import ctypes
+    from ctypes import wintypes
+    adv=ctypes.WinDLL("advapi32",use_last_error=True)
+    kernel=ctypes.WinDLL("kernel32",use_last_error=True)
+    kernel.GetCurrentProcess.restype=wintypes.HANDLE
+    kernel.CloseHandle.argtypes=[wintypes.HANDLE]
+    adv.OpenProcessToken.argtypes=[wintypes.HANDLE,wintypes.DWORD,ctypes.POINTER(wintypes.HANDLE)]
+    adv.GetTokenInformation.argtypes=[wintypes.HANDLE,ctypes.c_int,ctypes.c_void_p,wintypes.DWORD,ctypes.POINTER(wintypes.DWORD)]
+    token=wintypes.HANDLE()
+    if not adv.OpenProcessToken(kernel.GetCurrentProcess(),8,ctypes.byref(token)):
+        raise ctypes.WinError(ctypes.get_last_error())
     try:
-        import ctypes
-        return bool(ctypes.windll.shell32.IsUserAnAdmin())
-    except Exception:return True
+        vals=[]
+        for kind in (20,18): # TokenElevation and TokenElevationType
+            value=wintypes.DWORD();needed=wintypes.DWORD()
+            if not adv.GetTokenInformation(token,kind,ctypes.byref(value),ctypes.sizeof(value),ctypes.byref(needed)) or needed.value!=ctypes.sizeof(value):
+                raise ctypes.WinError(ctypes.get_last_error())
+            vals.append(value.value)
+        return tuple(vals)
+    finally:kernel.CloseHandle(token)
+
+def access_mode():
+    if os.name!="nt":return "elevated" if os.geteuid()==0 else "normal"
+    try:
+        enabled,kind=_windows_token_access()
+        if enabled==1 and kind in (1,2):return "elevated"
+        if enabled==0 and kind==3:return "admin_limited"
+        if enabled==0 and kind==1:return "normal"
+    except (OSError,ValueError,AttributeError):pass
+    return "unknown"
+
+def elevated():
+    # Unknown must inhibit sensitive changes; it never grants authority.
+    return access_mode() in ("elevated","unknown")
+
+def verified_elevated():
+    return access_mode()=="elevated"
+
+def access_description(mode=None):
+    mode=access_mode() if mode is None else mode
+    return {
+        "elevated":"Elevated session: local scans can read what this session permits. Guard disables quarantine, purge and per-user update installation in elevated sessions. Reopen normally for these actions.",
+        "admin_limited":"Administrator account, normal app session (UAC). Guard can scan accessible files, quarantine eligible findings and update normally. Defender command-line operations require a separate elevated session.",
+        "normal":"Normal user session: Guard scans files your account can read. Protected paths may be skipped. Per-user protection, updates and eligible quarantine do not require administrator rights.",
+        "unknown":"Access mode could not be verified. Scanning readable files is available, but sensitive changes and privileged Defender commands are blocked."
+    }.get(mode,"Access mode unknown.")
+
 def safe_personal(p):
     p=abs_path(p)
     # Quarantine only ordinary files in standard user data paths. Explicit
@@ -677,7 +720,7 @@ def interpret_defender(code):
     return "incomplete — Defender error or unsupported permission/configuration"
 def defender_custom_scan(path):
     if os.name!="nt":raise ValueError("Microsoft Defender is Windows-only")
-    if not elevated():raise PermissionError("Microsoft documents that MpCmdRun requires an elevated Command Prompt. Reopen Guard manually as administrator for this explicit scan; Guard will not elevate itself.")
+    if not verified_elevated():raise PermissionError("Microsoft documents that MpCmdRun requires an elevated Command Prompt. Reopen Guard manually as administrator for this explicit scan; Guard will not elevate itself.")
     exe=defender_binary()
     if not exe:raise FileNotFoundError("Official Microsoft Defender command not found")
     p=abs_path(path)
@@ -700,7 +743,7 @@ def defender_custom_scan(path):
 def defender_update(cancel):
     """Official Microsoft security intelligence update; never changes policy."""
     if os.name!="nt":return False,"Microsoft Defender updates are Windows-only."
-    if not elevated():return False,"Reopen Guard manually as administrator for this explicit Defender definition update."
+    if not verified_elevated():return False,"Reopen Guard manually as administrator for this explicit Defender definition update."
     exe=defender_binary()
     if not exe:return False,"Microsoft Defender updater not found."
     try:

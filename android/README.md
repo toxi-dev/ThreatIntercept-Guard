@@ -1,4 +1,4 @@
-# ThreatIntercept Guard for Android 0.1.19
+# ThreatIntercept Guard for Android 0.1.20
 
 Local-first security inspection and opt-in live protection for Android 8+. Quick scan inspects visible installed APKs. Full scan and live protection cover readable shared storage when the user explicitly grants access; private app data, system partitions and inaccessible files remain outside scope. Foreground protection needs visible notifications, can be stopped at any time, and reports exclusions and stale/pending inspection. There is no root, device-admin, accessibility interception or VPN/TLS interception.
 
@@ -84,7 +84,7 @@ Open **Reviewed intelligence → Import reviewed packet** (or More), select a co
 
 Imported claims are stored separately from your local records, limited to 2,000 claim IDs and 25 entries / 24 KiB per packet. Duplicate IDs in a packet, conflicting same-revision data, changed fingerprints for reused IDs, unknown/personal fields, invalid evidence/confidence combinations and EICAR are refused. Stale revisions are ignored and revocations retained; imports never overwrite your local record or turn a claim into a trusted detection. Any local decision for a fingerprint wins over imported-only context. Imported malicious claims can produce a distinct **IMPORTED REVIEW** advisory only for previously unmatched exact fingerprints, never automatic quarantine or deletion. False-positive or revoked opinions cannot bypass independent scanner findings, and no unsigned file is treated as authenticated evidence.
 
-## 0.1.19 update centre
+## 0.1.20 update centre
 
 App update checks/downloads have their own progress and cancel controls, remain in More, and do not pause background protection or create an inspection history record. APK verification and Android installer consent are unchanged.
 
@@ -93,3 +93,5 @@ After an interrupted installer-permission flow or app recreation, check again to
 Background inspection caches only unchanged file identities with a complete byte count. Changed files are reconsidered, installed APK cache is bounded, and stale or future timestamps never imply verified coverage.
 
 The security centre gives direct access to local intelligence lookup and source refresh. Reported hash matches require review; Android has no independent engine verdict, so automatic permanent deletion is disabled. User-enabled recoverable quarantine remains available.
+
+The flat security centre presents file access and notification readiness separately. File and alert settings return to an explicit confirmation for the requested scan or monitoring action when access is granted. Denial never starts a scan/service or loops a permission prompt. Quick app scan needs no storage grant. Device administrator status does not bypass Android scoped storage.

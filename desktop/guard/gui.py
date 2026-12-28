@@ -640,10 +640,14 @@ class GuardApp:
             tk.Label(c,textvariable=self.monitor_process_status,bg=PANEL,fg=MUTED,font=(FONT[0],9),anchor="w",wraplength=730,justify="left").pack(fill="x",pady=(0,4))
             self.label(c,"Samples accessible process identities at least 30 seconds apart. Checks a bounded number of small executable files locally; no command lines, memory inspection, automatic process termination or removal.",9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w",pady=(0,4))
 
+        restricted=core.elevated()
+        if restricted and not self.monitor_running:
+            self.monitor_policy.set("notify");self.monitor_review.set(False)
+        self.label(c,core.access_description(),9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w",pady=(6,0))
         policy_row=self.frame(c);policy_row.pack(fill="x",pady=(9,4));self.label(policy_row,"RESPONSE TO ELIGIBLE PERSONAL THREATS",9,MUTED,PANEL,True).pack(anchor="w",pady=(0,4))
         for choice,title in (("notify","Notify"),("quarantine","Quarantine"),("purge","Permanently delete")):
-            rb=tk.Radiobutton(policy_row,text=title,variable=self.monitor_policy,value=choice,bg=PANEL,fg=TEXT,selectcolor=PANEL2,activebackground=PANEL,activeforeground=TEXT,font=(FONT[0],10),state="disabled" if self.monitor_running else "normal");rb.pack(side="left",padx=(0,6))
-        ttk.Checkbutton(c,text="Temporarily isolate eligible unconfirmed indicators pending my review",variable=self.monitor_review,state="disabled" if self.monitor_running else "normal").pack(anchor="w",pady=4)
+            rb=tk.Radiobutton(policy_row,text=title,variable=self.monitor_policy,value=choice,bg=PANEL,fg=TEXT,selectcolor=PANEL2,activebackground=PANEL,activeforeground=TEXT,font=(FONT[0],10),state="disabled" if self.monitor_running or (restricted and choice!="notify") else "normal");rb.pack(side="left",padx=(0,6))
+        ttk.Checkbutton(c,text="Temporarily isolate eligible unconfirmed indicators pending my review",variable=self.monitor_review,state="disabled" if self.monitor_running or restricted else "normal").pack(anchor="w",pady=4)
         ttk.Checkbutton(c,text="Request native OS notifications (in-app alerts always retained)",variable=self.monitor_native,state="disabled" if self.monitor_running else "normal").pack(anchor="w",pady=4)
         row=self.frame(c);row.pack(fill="x",pady=(8,0));ttk.Button(row,text="Turn on protection",style="Accent.TButton",command=self.begin_monitor,state="disabled" if self.monitor_running else "normal").pack(side="left",padx=(0,8));ttk.Button(row,text="Stop monitoring",command=self.stop_monitor,state="normal" if self.monitor_running else "disabled").pack(side="left")
         tk.Label(c,textvariable=self.monitor_notice,bg=PANEL,fg=AMBER,font=(FONT[0],9),anchor="w",wraplength=730,justify="left").pack(fill="x",pady=(4,0))
@@ -832,12 +836,15 @@ class GuardApp:
         ttk.Button(buttons,text="View results",command=lambda:self.show("Results")).pack(side="left")
         if os.name=="nt":
             ttk.Button(c,text="Microsoft Defender custom scan",command=self.defender_scan).pack(anchor="w",pady=(9,0))
+        self.label(c,core.access_description(),9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w",pady=(6,0))
         self.sync_progress()
+    def defender_access_help(self):
+        messagebox.showinfo("Microsoft Defender",core.access_description()+"\n\nFor Defender scanning or definition updates, open Windows Security and use Virus & threat protection. You do not need to elevate Guard for its own scans.",parent=self.root)
     def defender_scan(self):
         if self.scan_running or self.update_running or self.monitor_running:
             messagebox.showinfo("Microsoft Defender","A Guard scan, update, or live monitoring session is active. Stop that Guard task before requesting a separate Defender batch scan to avoid overlapping inspections. Guard never changes Defender real-time settings.");return
-        if not core.elevated():
-            messagebox.showwarning("Microsoft Defender","Microsoft documents that this command requires an elevated session. Reopen Guard manually as administrator for this explicit Defender scan; Guard will not auto-elevate or change security settings.");return
+        if not core.verified_elevated():
+            self.defender_access_help();return
         p=filedialog.askdirectory(parent=self.root,title="Select local folder for Defender custom scan")
         if not p:return
         if not messagebox.askyesno("Defender custom scan","Run Defender's documented custom scan with remediation disabled? This is separate from Guard's byte-level scan. Defender's existing cloud and real-time policies still apply. The service scan may continue after closing a client; Guard will wait and will not cancel other scans."):return
@@ -1009,11 +1016,17 @@ class GuardApp:
         ttk.Button(row,text="Enable at sign-in",style="Accent.TButton",state="normal" if info.get("eligible") and state=="off" else "disabled",command=lambda:self.set_login_protection(True)).pack(side="left",padx=(0,8))
         ttk.Button(row,text="Disable sign-in protection",state="normal" if state in ("enabled","stale") else "disabled",command=lambda:self.set_login_protection(False)).pack(side="left")
         if not info.get("eligible"):self.label(startup,"Use a normal per-user installed copy to enable this feature. Portable or elevated sessions cannot register startup.",9,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w",pady=(6,0))
+        access=self.card("App access","The permissions of this running Guard session.")
+        self.label(access,core.access_description(),10,TEXT,PANEL,wraplength=730,justify="left").pack(anchor="w",pady=(6,0))
+        if os.name=="nt":ttk.Button(access,text="Open Windows Security",command=self.open_windows_security).pack(anchor="w",pady=(8,0))
         c=self.card("Data controls");ttk.Checkbutton(c,text="Save only scan summary history locally",variable=self.history_enabled).pack(anchor="w",pady=8)
         self.label(c,"No automatic file upload, unconsented deletion or kernel-level interception. Explicit response choices apply only to eligible files. Guard works alongside your operating-system protection.",10,MUTED,PANEL,wraplength=730,justify="left").pack(anchor="w")
         c=self.card("Update and detection sources","ClamAV and Defender use their native update tools. Additional hashes are compared locally; imported feed matches do not authorize quarantine.")
         ttk.Button(c,text="Open update center",command=lambda:self.show("Updates")).pack(anchor="w",pady=(12,0))
         c=self.card("About ThreatIntercept Guard",f"Version {__version__}  •  Local-first endpoint security and device monitoring. Application updates verify the publisher signature and package SHA-256. Windows installers run only after your approval.")
+    def open_windows_security(self):
+        try:os.startfile("windowsdefender:")
+        except (OSError,AttributeError):messagebox.showinfo("Windows Security","Open Start → Windows Security → Virus & threat protection.",parent=self.root)
     def set_login_protection(self,enabled):
         detail=("Register Guard to start a new notification-only background protection session when you sign in? No destructive policy or process observation will carry over. You can turn this off from Settings." if enabled else "Remove Guard's exact sign-in entry? This will not stop a currently running protection session.")
         if not messagebox.askyesno("Protection at sign-in",detail,parent=self.root):return
@@ -1027,6 +1040,8 @@ class GuardApp:
         self.cancel=threading.Event();self.update_kind="check"
         self.background_action("App update check",lambda:auto_updates.manual_check(self.cancel),allow_monitor=True);self.show("Updates")
     def download_update(self):
+        if os.name=="nt" and core.elevated():
+            messagebox.showinfo("Guard update",core.access_description()+"\n\nClose this session and open Guard normally from the Start menu, then check for updates.",parent=self.root);return
         self.refresh_background(force=True)
         if self.staged_installer:
             self.install_staged_update();return
@@ -1074,6 +1089,8 @@ class GuardApp:
     def begin_defender_update(self):
         if self.scan_running or self.update_running or self.monitor_running:
             messagebox.showinfo("Microsoft Defender","Finish or stop the active Guard task before requesting an additional Defender definitions update. Defender updates and real-time protection remain independent under Windows settings.");return
+        if not core.verified_elevated():
+            self.defender_access_help();return
         if not messagebox.askyesno("Microsoft Defender update","Run the installed Microsoft Defender security intelligence updater? It uses your existing vendor/update policy. Guard will not disable or change Defender settings."):return
         self.cancel=threading.Event();self.update_running=True;self.update_kind="definitions";self.state.set("UPDATING DEFENDER")
         def job():
@@ -1164,6 +1181,8 @@ class GuardApp:
     def begin_managed_setup(self):
         self.refresh_background(force=True)
         if self.scan_running or self.update_running or self.monitor_running:return
+        if core.elevated():
+            messagebox.showinfo("Guard engine",core.access_description()+"\n\nReopen Guard normally to set up its private per-user engine.",parent=self.root);return
         try:pkg=managed_engine.package()
         except ValueError as e:messagebox.showwarning("Malware engine",str(e));return
         detail="Guard will fetch the verified official ClamAV engine ("+format_bytes(pkg["size"])+") if needed, then initialize the official signed malware definitions (additional download and disk space). Everything stays in your Guard data directory. No administrator access, system service or Defender changes. The engine is ready only after definitions load and a harmless scan succeeds."
