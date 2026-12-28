@@ -208,7 +208,7 @@ class GuardApp:
         self.groups={
             "Overview":("Overview",),
             "Protection":("Monitor","Scan","Processes","Health"),
-            "Threats":("Results","Quarantine","History"),
+            "Threats":("Results","Quarantine","Intelligence","History"),
             "Privacy":("Web","Link","Breach","Privacy"),
             "System":("Updates","Settings"),
         }
@@ -234,7 +234,7 @@ class GuardApp:
         self.nav_canvas=self.frame(self.main,BG);self.nav_canvas.pack(fill="x",padx=24,pady=(6,0))
         self.nav_content=self.frame(self.nav_canvas,BG);self.nav_content.pack(fill="x")
         self.nav_rows={};self.nav_marks={};self.nav_images={}
-        tabnames={"Overview":"Security centre","Monitor":"Live protection","Scan":"Scan","Processes":"Processes","Health":"Device health","Results":"Findings","Quarantine":"Quarantine","History":"Activity","Web":"Web","Link":"Check link","Breach":"Breach check","Privacy":"Privacy","Updates":"Updates","Settings":"Preferences"}
+        tabnames={"Overview":"Security centre","Monitor":"Live protection","Scan":"Scan","Processes":"Processes","Health":"Device health","Results":"Findings","Quarantine":"Quarantine","Intelligence":"Intelligence","History":"Activity","Web":"Web","Link":"Check link","Breach":"Breach check","Privacy":"Privacy","Updates":"Updates","Settings":"Preferences"}
         for page in self.group_for:
             row=self.frame(self.nav_content,BG)
             b=ttk.Button(row,text=tabnames[page],style="Nav.TButton",command=lambda t=page:self.navigate(t),cursor="hand2")
@@ -374,7 +374,7 @@ class GuardApp:
         old_body.destroy()
         self._layout_width=width
         group=self.group_for[page];self.group_last[group]=page
-        self.header.configure(text={"Overview":"Security centre","Web":"Web protection","Link":"Link checker","Breach":"Breach check","Processes":"Process activity","Health":"Device health","Monitor":"Live protection","Scan":"Scan centre","Results":"Threat findings","History":"Activity","Settings":"Preferences"}.get(page,page))
+        self.header.configure(text={"Overview":"Security centre","Web":"Web protection","Link":"Link checker","Breach":"Breach check","Processes":"Process activity","Health":"Device health","Monitor":"Live protection","Scan":"Scan centre","Results":"Threat findings","Intelligence":"Threat intelligence","History":"Activity","Settings":"Preferences"}.get(page,page))
         self.eyebrow.configure(text=group.upper())
         if self.current_group!=group:
             if self.current_group is not None:
@@ -544,7 +544,7 @@ class GuardApp:
         layer("Malware engine",self.engine_text,"Updates")
         layer("Web protection",self.web_footer,"Web")
         layer("Threat findings",self.overview_incidents,"Monitor")
-        layer("Threat intelligence",self.overview_feed,"Updates")
+        layer("Threat intelligence",self.overview_feed,"Intelligence")
 
         summary=self.last_summary or getattr(self,"cached_history_summary",None)
         counts=self.counts if self.scan_running else summary["counts"] if summary else core.summary_counter()
@@ -564,7 +564,7 @@ class GuardApp:
 
         tools=self.surface(right,padx=17,pady=12)
         self.label(tools,"Quick tools",14,TEXT,PANEL,True).pack(anchor="w",pady=(0,8))
-        for label,destination in (("Device health","Health"),("Check a suspicious link","Link"),("Process activity","Processes")):
+        for label,destination in (("Device health","Health"),("Check a suspicious link","Link"),("Process activity","Processes"),("Indicator lookup","Intelligence")):
             ttk.Button(tools,text=label,command=lambda d=destination:self.navigate(d)).pack(fill="x",pady=(0,5))
         if os.name=="nt":
             os_status=self.frame(self.body,BG);os_status.pack(fill="x",pady=(2,4))
@@ -963,6 +963,17 @@ class GuardApp:
             a=self.frame(c);a.pack(fill="x")
             ttk.Button(a,text="Refresh Defender status",command=self.refresh_defender_status).pack(side="left",padx=(0,8))
             ttk.Button(a,text="Update Microsoft Defender definitions",command=self.begin_defender_update).pack(side="left")
+        t=self.card("Threat intelligence","Investigate exact local fingerprints and manage source provenance.")
+        ttk.Button(t,text="Open threat intelligence",command=lambda:self.navigate("Intelligence")).pack(anchor="w")
+    def page_intelligence(self):
+        lookup=self.card("Indicator lookup","Investigate an exact SHA-256 against your local intelligence sources and review history.")
+        self.indicator_input=tk.StringVar(value="")
+        self.indicator_result=tk.StringVar(value="Enter a SHA-256 fingerprint. The lookup stays entirely on this device.")
+        entry=ttk.Entry(lookup,textvariable=self.indicator_input);entry.pack(fill="x",pady=(8,5))
+        a=self.frame(lookup);a.pack(fill="x")
+        self.indicator_lookup_button=ttk.Button(a,text="Look up locally",style="Accent.TButton",command=self.lookup_indicator);self.indicator_lookup_button.pack(side="left",padx=(0,8))
+        ttk.Button(a,text="Clear",command=lambda:(self.indicator_input.set(""),self.indicator_result.set("Enter a SHA-256 fingerprint. The lookup stays entirely on this device."))).pack(side="left")
+        tk.Label(lookup,textvariable=self.indicator_result,bg=PANEL,fg=TEXT,font=(FONT[0],10),wraplength=730,justify="left",anchor="w").pack(fill="x",pady=(8,0))
         t=self.card("Threat intelligence","Local hash indicators are contextual evidence, not automatic malware verdicts.")
         self.label(t,textvariable=self.intel_update_title,size=11,fg=TEXT,bold=True).pack(anchor="w",pady=(7,5))
         self.label(t,textvariable=self.intel_update_details,size=9,fg=MUTED,wraplength=700,justify="left").pack(anchor="w")
@@ -970,6 +981,14 @@ class GuardApp:
         self.label(t,"Feed matches are review-only. No on-device file or hash is sent to any feed.",9,MUTED,PANEL,wraplength=730).pack(anchor="w",pady=(7,0))
         from . import reviewed_ui
         reviewed_ui.controls(self,t)
+    def lookup_indicator(self):
+        value=self.indicator_input.get().strip()
+        if self.scan_running or self.update_running:return
+        if not intel.HASH.fullmatch(value):
+            self.indicator_result.set("Enter exactly 64 hexadecimal SHA-256 characters.");return
+        self.indicator_request=value
+        self.indicator_result.set("Looking up local evidence…")
+        self.background_action("Local indicator lookup",lambda:intel.inspect_digest(value),allow_monitor=True)
     def refresh_update_controls(self):
         # Keep the existing page and therefore scroll position, focus and progress.
         if self.page!="Updates" or not hasattr(self,"update_check_button") or not self.update_check_button.winfo_exists():return
@@ -1073,7 +1092,7 @@ class GuardApp:
         if not messagebox.askyesno("MalwareBazaar metadata","Refresh 100 recent public hash records via the official abuse.ch API. No device file or hash is uploaded. An abuse.ch Auth-Key and acceptance of its terms are required. The key is used once and never stored."):return
         key=simpledialog.askstring("abuse.ch Auth-Key","Enter your Auth-Key from abuse.ch (not stored):",show="*",parent=self.root)
         if not key:return
-        self.cancel=threading.Event();self.update_kind="intelligence";self.background_action("MalwareBazaar update",lambda:intel.update_bazaar(key,self.cancel));self.show("Updates")
+        self.cancel=threading.Event();self.update_kind="intelligence";self.background_action("MalwareBazaar update",lambda:intel.update_bazaar(key,self.cancel));self.show("Intelligence")
     def manage_intel(self):
         if self.scan_running or self.update_running or self.monitor_running:return
         try:rows=intel.sources()
@@ -1212,6 +1231,8 @@ class GuardApp:
                     if ok:
                         self.release=data;self.update_status.set(f"Version {data['version']} available · Publisher signature verified" if data['available'] else f"Version {data['version']} · Up to date (signature verified)")
                     else:self.update_status.set(str(data));self.release=None
+                elif action=="Local indicator lookup":
+                    if self.page=="Intelligence" and hasattr(self,"indicator_result") and self.indicator_input.get().strip()==self.indicator_request:self.indicator_result.set(data if ok else "Lookup unavailable: "+str(data))
                 elif action=="Windows update download":
                     release=self.install_request;self.install_request=None
                     if ok and release:
@@ -1231,8 +1252,8 @@ class GuardApp:
                         messagebox.showinfo(action,data["result"]+"\n"+data["note"]+"\n"+data["output"][-1300:])
                     else:messagebox.showinfo(action,data if isinstance(data,str) else core.safe_display(data.get("original","")))
                 else:messagebox.showwarning(action,str(data))
-                if action in ("App update check","Windows update download","App update download"):self.refresh_update_controls()
-                elif self.page in ("Updates","Quarantine","Results") and action not in ("Signature update","Malware engine setup","Defender definition update"):self.show(self.page)
+                if action in ("App update check","Windows update download","App update download","Local indicator lookup"):self.refresh_update_controls()
+                elif self.page in ("Updates","Intelligence","Quarantine","Results") and action not in ("Signature update","Malware engine setup","Defender definition update"):self.show(self.page)
                 if action in ("Import intelligence","Remove intelligence","MalwareBazaar update"):self.metadata_refresh()
                 if action in ("Signature update","Malware engine setup"):self.probe_engine()
                 if action=="Defender definition update":self.refresh_defender_status()
@@ -1259,8 +1280,8 @@ class GuardApp:
                 history=core.read_history()
                 try:
                     rows=intel.sources();total=sum(i["count"] for i in rows)
-                    overview=f"{len(rows)} local sources · {total:,} SHA-256 indicators"
-                    title=f"{len(rows)} active local sources • {total:,} SHA-256 indicators"
+                    overview=f"{len(rows)} local sources · {total:,} SHA-256 source entries"
+                    title=f"{len(rows)} active local sources • {total:,} SHA-256 source entries"
                     lines=[f"{row['name']}  · {row['count']:,} hashes  · {row['updated'][:10]}" for row in rows[:3]]
                     if len(rows)>3:lines.append(f"+ {len(rows)-3} more source(s)")
                     details="\n".join(lines)

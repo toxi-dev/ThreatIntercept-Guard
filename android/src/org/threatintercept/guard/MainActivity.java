@@ -45,7 +45,7 @@ public final class MainActivity extends Activity {
     if(protectionDetail!=null)GuardUi.replaceText(protectionDetail,detail);
     if(homeProtect!=null)GuardUi.replaceText(homeProtect,running?"Manage protection":"Turn on protection");
     if(protectionToggle!=null)GuardUi.replaceText(protectionToggle,running?"Stop protection":"Turn on protection");
-    if(quarantineSwitch!=null&&purgeSwitch!=null){if(previousRunning&&!running)purgeSwitch.setChecked(false);quarantineSwitch.setEnabled(!running);purgeSwitch.setEnabled(!running);if(running){quarantineSwitch.setChecked(ProtectionService.activeQuarantine);purgeSwitch.setChecked(ProtectionService.activePurge);}}
+    if(quarantineSwitch!=null&&purgeSwitch!=null){if(previousRunning&&!running)purgeSwitch.setChecked(false);quarantineSwitch.setEnabled(!running);purgeSwitch.setEnabled(false);if(running){quarantineSwitch.setChecked(ProtectionService.activeQuarantine);purgeSwitch.setChecked(ProtectionService.activePurge);}}
     previousRunning=running;
     if(protectionAccess!=null){GuardUi.replaceText(protectionAccess,hasStorage()?"Shared storage access enabled":"Storage permission required");protectionAccess.setTextColor(hasStorage()?0xff75dcb1:0xffffc27a);}
     if(homeLast!=null){String h=getPreferences(0).getString("history","");int end=h.indexOf('\n');GuardUi.replaceText(homeLast,active?"Operation in progress":h.isEmpty()?"No completed operations yet":end<0?h:h.substring(0,end));}
@@ -263,15 +263,15 @@ public final class MainActivity extends Activity {
     for(int i=0;i<labels.length;i++){final int index=i;ScrollView sc=new ScrollView(this);sc.setFillViewport(true);sc.setClipToPadding(false);sc.setVerticalScrollBarEnabled(false);sc.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);pane.addView(sc,new FrameLayout.LayoutParams(-1,-1));makePage(sc); // pane visibility is controlled by child page parent below
       Button tab=new Button(this);tab.setAllCaps(false);tab.setText(labels[i]);tab.setTextSize(11);tab.setPadding(dp(2),dp(7),dp(2),dp(7));tab.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));tab.setMinimumHeight(dp(60));tab.setGravity(Gravity.CENTER);tab.setCompoundDrawablePadding(dp(5));tab.setMinWidth(0);tab.setMinimumWidth(0);tab.setOnClickListener(v->nav(index));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.leftMargin=dp(2);lp.rightMargin=dp(2);if(i==5)bar.addView(tab,4,lp);else bar.addView(tab,lp);tabs.add(tab);if(i==3)tab.setVisibility(View.GONE);
       if(i==0){
-        section("Your device","Manage your local security in one place.");
-        LinearLayout hero=column();hero.setPadding(dp(16),dp(16),dp(16),dp(16));hero.setBackground(GuardUi.hero(this));
+        section("Security centre","Protection, inspection and local evidence.");
+        LinearLayout hero=column();hero.setPadding(dp(16),dp(16),dp(16),dp(16));hero.setBackground(surface(CARD,16,GuardUi.BORDER));
         LinearLayout.LayoutParams heroLp=new LinearLayout.LayoutParams(-1,-2);heroLp.bottomMargin=dp(16);body.addView(hero,heroLp);
         eyebrow(hero,"LIVE PROTECTION");
         LinearLayout heroRow=new LinearLayout(this);heroRow.setGravity(Gravity.CENTER_VERTICAL);hero.addView(heroRow,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout statusStack=column();heroRow.addView(statusStack,new LinearLayout.LayoutParams(0,-2,1));
         homeStatus=text(statusStack,"Live protection is off",23,GuardUi.AMBER);homeStatus.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
         homeMonitorCount=text(statusStack,"Monitoring not started",12,MUTED);
-        stateShield=new ShieldMark(this);LinearLayout.LayoutParams shieldLp=new LinearLayout.LayoutParams(dp(90),dp(90));shieldLp.leftMargin=dp(8);heroRow.addView(stateShield,shieldLp);
+        stateShield=new ShieldMark(this);LinearLayout.LayoutParams shieldLp=new LinearLayout.LayoutParams(dp(70),dp(70));shieldLp.leftMargin=dp(8);heroRow.addView(stateShield,shieldLp);
         liveProtectionLabel=text(hero,"Enable monitoring for readable storage and visible apps.",13,MUTED);
         homeProtect=button(hero,"Turn on protection",()->nav(2));
         LinearLayout scanTile=card("Scan your device");text(scanTile,"Check accessible storage and installed apps for known threats.",14,MUTED);
@@ -280,6 +280,12 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams fullLp=new LinearLayout.LayoutParams(0,-2,1);fullLp.rightMargin=dp(5);fullLp.topMargin=dp(6);scanButtons.addView(fullButton,fullLp);
         LinearLayout.LayoutParams quickLp=new LinearLayout.LayoutParams(0,-2,1);quickLp.leftMargin=dp(5);quickLp.topMargin=dp(6);scanButtons.addView(quickButton,quickLp);
         homeAccess=text(scanTile,"Checking storage access…",12,MUTED);
+        LinearLayout coverage=card("Threat intelligence");
+        homeCount=text(coverage,"Loading local evidence…",18,WHITE);text(coverage,"Published research and your own reviewed fingerprints. Matches require review.",13,MUTED);
+        LinearLayout intelButtons=new LinearLayout(this);coverage.addView(intelButtons);
+        Button look=GuardUi.button(this,"Indicator lookup",true,this::indicatorLookup);Button refresh=GuardUi.button(this,"Refresh sources",false,this::updateDefinitions);
+        LinearLayout.LayoutParams il=new LinearLayout.LayoutParams(0,-2,1);il.rightMargin=dp(4);intelButtons.addView(look,il);
+        LinearLayout.LayoutParams ir=new LinearLayout.LayoutParams(0,-2,1);ir.leftMargin=dp(4);intelButtons.addView(refresh,ir);
         LinearLayout shortcuts=group("Security & privacy");
         entry(shortcuts,"Privacy check","Password exposure and account breaches",2,this::openPrivacy);GuardUi.separator(this,shortcuts);
         entry(shortcuts,"Link checker","Check a URL locally without visiting",5,()->nav(5));GuardUi.separator(this,shortcuts);
@@ -287,7 +293,7 @@ public final class MainActivity extends Activity {
         entry(shortcuts,"Reviewed intelligence","Manage exact fingerprints you reviewed",1,this::reviewHub);GuardUi.separator(this,shortcuts);
         entry(shortcuts,"Activity","Recent local inspection records",3,()->nav(3));
         LinearLayout report=card("Last completed operation");homeLast=text(report,"No completed operations yet",14,WHITE);
-        LinearLayout coverage=card("Threat intelligence");homeCount=text(coverage,"Loading definitions…",16,WHITE);text(coverage,"Known signatures and app advisories.",13,MUTED);button(coverage,"Update definitions",()->updateDefinitions());
+
         text(body,"Your data stays on this device. No scan guarantees that a device is safe.",12,MUTED);
       }
       if(i==1){section("Scan centre","Inspect files and apps, then review the evidence.");LinearLayout live=card("Current operation");status=text(live,"Ready",19,WHITE);fileLabel=text(live,"No scan running",13,MUTED);spinner=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);spinner.setIndeterminate(true);spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(RED));spinner.setVisibility(View.GONE);live.addView(spinner);LinearLayout metrics=new LinearLayout(this);metrics.setOrientation(0);metricFiles=metric(metrics,"Files");metricFinds=metric(metrics,"Matches");metricReview=metric(metrics,"Review");metricSkipped=metric(metrics,"Skipped");live.addView(metrics);counters=text(live,"0 B read  •  0 apps reviewed",13,MUTED);cancel=button(live,"Cancel operation",()->{stop.set(true);status.setText("Cancelling…");});cancel.setEnabled(false);
@@ -301,8 +307,8 @@ public final class MainActivity extends Activity {
         LinearLayout policy=card("Threat response");
         quarantineSwitch=new Switch(this);quarantineSwitch.setText("Quarantine eligible threats");quarantineSwitch.setTextColor(WHITE);quarantineSwitch.setChecked(protectionPrefs().getBoolean("quarantine",false));quarantineSwitch.setPadding(0,dp(10),0,dp(10));quarantineSwitch.setMinHeight(dp(48));quarantineSwitch.setTextSize(15);policy.addView(quarantineSwitch);
         text(policy,"Hold eligible suspected files safely until you review them. Other files stay in place with an alert.",13,MUTED);
-        purgeSwitch=new Switch(this);purgeSwitch.setText("Erase confirmed threats");purgeSwitch.setTextColor(WHITE);purgeSwitch.setPadding(0,dp(10),0,dp(10));purgeSwitch.setMinHeight(dp(48));purgeSwitch.setTextSize(15);policy.addView(purgeSwitch);
-        text(policy,"Optional permanent deletion of verified exact trusted signatures only, after safe quarantine. Off by default each session. Cannot be undone.",13,0xffffc27a);
+        purgeSwitch=new Switch(this);purgeSwitch.setText("Automatic erase unavailable");purgeSwitch.setEnabled(false);purgeSwitch.setTextColor(WHITE);purgeSwitch.setPadding(0,dp(10),0,dp(10));purgeSwitch.setMinHeight(dp(48));purgeSwitch.setTextSize(15);purgeSwitch.setVisibility(View.GONE);policy.addView(purgeSwitch);
+        text(policy,"Android hash lists are research evidence, not an independent malware-engine verdict. Recoverable quarantine is available; automatic permanent deletion is disabled.",13,0xffffc27a);
         quarantineSwitch.setOnCheckedChangeListener((v,checked)->{if(!checked)purgeSwitch.setChecked(false);});purgeSwitch.setOnCheckedChangeListener((v,checked)->{if(checked)quarantineSwitch.setChecked(true);});
         protectionToggle=button(policy,"Turn on protection",()->startDeviceProtection());
         text(body,"Coverage: accessible internal and removable shared storage; visible APKs. File-watch limits, periodic coverage, and inaccessible locations are reported. Protected Android/system areas are excluded.",12,MUTED);
@@ -312,13 +318,40 @@ public final class MainActivity extends Activity {
       }
       if(i==3){section("Activity","Review recent operations and protection alerts.");actionCard("Protection alerts","Notifications and actions recorded by live protection.","Review alerts",()->new AlertDialog.Builder(this).setTitle("Protection alerts").setMessage(protectionPrefs().getString("alerts","No live protection alerts yet.")).setPositiveButton("Close",null).show());LinearLayout hist=card("Scan history");historyLabel=text(hist,"No completed scans.",14,WHITE);button(hist,"Clear history",()->new AlertDialog.Builder(this).setTitle("Clear local history?").setPositiveButton("Clear",(d,j)->{getPreferences(0).edit().remove("history").apply();historyLabel.setText("No completed scans.");}).setNegativeButton("Cancel",null).show());}
       if(i==4){section("More","Updates, activity and permissions.");LinearLayout account=group("Privacy & intelligence");
+        entry(account,"Indicator lookup","Search exact local research fingerprints",1,this::indicatorLookup);GuardUi.separator(this,account);
         entry(account,"Privacy check","Password exposure and email breach search",2,this::openPrivacy);GuardUi.separator(this,account);
         entry(account,"Reviewed intelligence","Review, import and export local context",1,this::reviewHub);GuardUi.separator(this,account);
         entry(account,"Import reviewed packet","Choose a compatible local JSON file",1,this::pickReviewPacket);reviewSummary=text(account,"Loading reviewed records…",12,MUTED);reviewSummary.setPadding(dp(13),0,dp(13),dp(11));
-        actionCard("Activity history","View your local scan records.","Open activity",()->nav(3));actionCard("File access","Manage Android permission for scanning shared storage.","Manage file access",()->manageAccess());LinearLayout db=card("Threat definitions");defsLabel=text(db,"Loading…",15,WHITE);feedLabel=text(db,"",13,MUTED);text(db,"Manual updates read published ESET hashes and Meta malware/advisory lists over HTTPS. No scan data, file hashes or app inventory is sent.",13,MUTED);button(db,"Update now",()->updateDefinitions());button(db,"Import hash definitions",()->pick(DEFS));button(db,"Remove imported definitions",()->{if(active)return;new AlertDialog.Builder(this).setTitle("Remove imported definitions?").setPositiveButton("Remove",(d,j)->{deleteFile("definitions.txt");useDefinitions(Collections.emptyMap());refreshDefs();}).setNegativeButton("Cancel",null).show();});LinearLayout updates=card("Guard updates");String installedName="Unknown";try{installedName=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}text(updates,"Installed version "+installedName,17,WHITE);updateStatus=text(updates,"Check your release channel for available updates.",13,MUTED);updateCheckButton=button(updates,"Check for update",()->checkRelease());updateInstallButton=button(updates,"Install verified update",()->installUpdate());updateBar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);updateBar.setMax(100);updates.addView(updateBar,new LinearLayout.LayoutParams(-1,dp(8)));updateCancelButton=button(updates,"Cancel update operation",()->{stop.set(true);updateStatus.setText("Cancelling update operation…");});refreshUpdateControls();text(body,"Android 8+ • On-demand scans and opt-in accessible device monitoring. No private-app interception or silent app uninstall. Automatic purge is an optional confirmed-signature-only policy. Definitions are evidence, not proof of compromise.",12,MUTED);}
+        LinearLayout device=group("Device and activity");entry(device,"Activity history","Local inspection and protection records",3,()->nav(3));GuardUi.separator(this,device);entry(device,"File access","Manage shared storage permission",2,this::manageAccess);LinearLayout db=card("Threat definitions");defsLabel=text(db,"Loading…",15,WHITE);feedLabel=text(db,"",13,MUTED);text(db,"Manual updates read published ESET hashes and Meta malware/advisory lists over HTTPS. No scan data, file hashes or app inventory is sent.",13,MUTED);button(db,"Update now",()->updateDefinitions());button(db,"Import hash definitions",()->pick(DEFS));button(db,"Remove imported definitions",()->{if(active)return;new AlertDialog.Builder(this).setTitle("Remove imported definitions?").setPositiveButton("Remove",(d,j)->{deleteFile("definitions.txt");useDefinitions(Collections.emptyMap());refreshDefs();}).setNegativeButton("Cancel",null).show();});LinearLayout updates=card("Guard updates");String installedName="Unknown";try{installedName=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}text(updates,"Installed version "+installedName,17,WHITE);updateStatus=text(updates,"Check your release channel for available updates.",13,MUTED);updateCheckButton=button(updates,"Check for update",()->checkRelease());updateInstallButton=button(updates,"Install verified update",()->installUpdate());updateBar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);updateBar.setMax(100);updates.addView(updateBar,new LinearLayout.LayoutParams(-1,dp(8)));updateCancelButton=button(updates,"Cancel update operation",()->{stop.set(true);updateStatus.setText("Cancelling update operation…");});refreshUpdateControls();text(body,"Android 8+ • On-demand scans and opt-in accessible device monitoring. No private-app interception or silent app uninstall. Research indicators are evidence, not proof of compromise. Automatic permanent deletion is unavailable on Android.",12,MUTED);}
       if(i==5){networkPanel=new NetworkPanel(this,body);}
     }
     setContentView(root);try(InputStream f=getResources().openRawResource(R.raw.starter_indicators)){bundled=ScanEngine.parseDefinitions(f);}catch(Exception ignored){}try(InputStream f=openFileInput("definitions.txt")){useDefinitions(ScanEngine.parseDefinitions(f));}catch(Exception e){useDefinitions(Collections.emptyMap());}refreshDefs();loadReviews();nav(b==null?0:Math.min(5,Math.max(0,b.getInt("guardPage",0))));refreshAccess();
+  }
+  void indicatorLookup(){
+    LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(20),dp(8),dp(20),dp(12));
+    EditText input=new EditText(this);input.setSingleLine(true);input.setHint("64-character SHA-256");input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);box.addView(input);
+    TextView result=new TextView(this);result.setText("Search exact local evidence. No network request is made.");result.setPadding(0,dp(8),0,dp(8));ScrollView evidenceScroll=new ScrollView(this);evidenceScroll.addView(result);box.addView(evidenceScroll,new LinearLayout.LayoutParams(-1,dp(210)));
+    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Indicator lookup").setView(box).setPositiveButton("Look up locally",null).setNeutralButton("Clear",null).setNegativeButton("Close",null).create();
+    dialog.setOnShowListener(ignored->{
+      dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{input.setText("");result.setText("Search exact local evidence. No network request is made.");});
+      dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+        final String hash;try{hash=IndicatorLookup.canonical(input.getText().toString());}catch(IllegalArgumentException e){result.setText(e.getMessage());return;}
+        result.setText("Looking up local evidence…");dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        final Map<String,String> historical=bundled,manual=imported;worker.execute(()->{
+          String detail;
+          try{
+            Map<String,String> matches=new LinkedHashMap<>();
+            if(historical.containsKey(hash))matches.put("Bundled historical public research",historical.get(hash));
+            matches.putAll(new FeedStore(this).lookup(hash));
+            if(manual.containsKey(hash))matches.put("User-imported local list",manual.get(hash)+" · not independently authenticated");
+            ReviewedIntel.Record own=ReviewStore.load(this).get(hash);
+            ReviewedPacket.Effective claims=ReviewStore.effective(this);
+            detail=IndicatorLookup.report(hash,matches,own==null?null:own.verdict.replace('_',' ')+" • "+own.reviewedAt,claims.imported.contains(hash));
+          }catch(Exception e){detail="Local evidence unavailable. Try again.";}
+          final String report=detail;runOnUiThread(()->{if(dialog.isShowing()){dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);if(input.getText().toString().trim().equalsIgnoreCase(hash))result.setText(report);}});
+        });
+      });
+    });dialog.show();
   }
   void refreshDefs(){String count=definitions.size()+" exact file indicators • "+feeds.entries("meta-apps").size()+" app advisories";defsLabel.setText(count+"\n"+importedCount+" imported • EICAR test supported");homeCount.setText(count);feedLabel.setText(feeds.summary());}
   void updateDefinitions(){if(active){Toast.makeText(this,"Finish the current operation first",Toast.LENGTH_SHORT).show();return;}new AlertDialog.Builder(this).setTitle("Update threat definitions?").setMessage("Fetch public research metadata from GitHub (ESET and Meta). Your files, app list and scan results remain local. Depending on the catalog, this may take a few minutes.").setPositiveButton("Update",(d,i)->start("Threat definition update",()->{int ok=0;for(String id:FeedStore.IDS){if(stop.get())break;try{Map<String,String> data=feeds.fetch(id,stop);if(stop.get())break;feeds.save(id,data);ok++;finding("UPDATED",id+" • "+data.size()+" validated entries");}catch(Exception e){if(stop.get())break;errors++;finding("RETAINED PREVIOUS",id+" • "+e.getMessage());}}useDefinitions(imported);finding("DEFINITIONS",ok+" of 3 feeds updated; previous valid feeds retained on errors.");})).setNegativeButton("Cancel",null).show();}
@@ -378,7 +411,7 @@ public final class MainActivity extends Activity {
     if(active){Toast.makeText(this,"Finish the current inspection first.",Toast.LENGTH_SHORT).show();return;}
     if(!hasStorage()){manageAccess();return;}
     if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},40);return;}
-    final boolean quarantine=quarantineSwitch.isChecked(),purge=purgeSwitch.isChecked();
+    final boolean quarantine=quarantineSwitch.isChecked(),purge=false;
     String response=quarantine?"Guard will isolate eligible files in ordinary personal folders where an atomic, safe quarantine is possible. "+(purge?"WARNING: exact confirmed trusted matches may be permanently erased after verified quarantine. There is no recovery. ":"Suspected files remain quarantined for your review. "):"Review-only mode: no files moved or erased. ";
     new AlertDialog.Builder(this).setTitle("Turn on live device protection?").setMessage("Guard monitors all available readable shared storage volumes and visible APKs. Coverage is bounded by Android permissions, file sizes and watcher limits; periodic inspection revisits other directories. Private and system files are excluded. A visible notification stays active. "+response)
       .setPositiveButton("Turn on",(d,i)->{try{protectionPrefs().edit().putBoolean("quarantine",quarantine).apply();Intent service=new Intent(this,ProtectionService.class).setAction(ProtectionService.START).putExtra("quarantine",quarantine).putExtra("purgeConfirmed",purge);startForegroundService(service);purgeSwitch.setChecked(false);}catch(Exception e){Toast.makeText(this,"Cannot start: "+e.getMessage(),Toast.LENGTH_LONG).show();}}).setNegativeButton("Cancel",null).show();

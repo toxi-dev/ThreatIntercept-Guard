@@ -63,17 +63,17 @@ def exercise():
                 return {"local":2,"imported":3,"history":0}
             with patch.object(intel,"sources",side_effect=intel_fixture),patch.object(reviewed_intel,"counts",side_effect=reviewed_fixture):
                 app.metadata_refresh()
-                app.show("Updates");root.update()
+                app.show("Intelligence");root.update()
                 end=time.monotonic()+8
-                while "12 SHA-256 indicators" not in app.intel_update_title.get() and time.monotonic()<end:
+                while "12 SHA-256 source entries" not in app.intel_update_title.get() and time.monotonic()<end:
                     root.update();time.sleep(.02)
                 assert not gui_reads,gui_reads
-                assert "12 SHA-256 indicators" in app.intel_update_title.get()
+                assert "12 SHA-256 source entries" in app.intel_update_title.get()
                 assert "2 reviewed hashes" in app.reviewed_summary_text.get()
             app.metadata_refresh()
             app.show("Overview");root.update()
             assert app.overview_metrics[0].cget("text")=="—"
-            assert len(app.nav)==14
+            assert len(app.nav)==15
             assert app.overview_shield.winfo_ismapped()
             assert not app.auto_update.enabled.get()
             # These are actual ttk controls, not mockups/canvas hitboxes.
@@ -236,12 +236,24 @@ def exercise():
                 top=app.nav_canvas.winfo_rooty()
                 bottom=top+app.nav_canvas.winfo_height()
                 assert top<=nav.winfo_rooty()+2 and nav.winfo_rooty()+nav.winfo_height()<=bottom+2,(name,nav.winfo_rooty(),top,bottom)
+            app.show("Intelligence");root.update();body=app.body
+            # Real UI entry point: use an isolated benign indicator and prove
+            # local provenance is rendered while the page remains stable.
+            digest=hashlib.sha256(b"harmless UI fixture").hexdigest()
+            intel.replace_source("UI research fixture","Offline QA source",(digest+"\tHarmless fixture\n").encode())
+            app.indicator_input.set(digest);app.indicator_lookup_button.invoke()
+            deadline=time.monotonic()+8
+            while "UI research fixture" not in app.indicator_result.get() and time.monotonic()<deadline:
+                root.update();time.sleep(.03)
+            assert "UI research fixture" in app.indicator_result.get(),app.indicator_result.get()
+            assert "Offline QA source" in app.indicator_result.get()
+            assert app.body is body and not app.update_running
             app.show("Updates");root.update();body=app.body
             app.canvas.yview_moveto(.7);root.update()
             prior=app.canvas.yview()[0]
             app.queue.put(("download_progress",55,100));app.drain()
             assert app.update_percent.get()==55
-            app.queue.put(("action","App update check",True,{"version":"0.3.15","version_code":18,"available":True,"artifact":{"name":"QA.tar.gz"}}))
+            app.queue.put(("action","App update check",True,{"version":"0.3.16","version_code":19,"available":True,"artifact":{"name":"QA.tar.gz"}}))
             app.drain();assert app.body is body and abs(app.canvas.yview()[0]-prior)<.01
             app.show("Overview");app.show("Updates");root.update()
             assert app.update_percent.get()==55 and app.upbar.cget("variable")==str(app.update_percent)
@@ -317,8 +329,8 @@ def exercise():
             if os.name=="nt":
                 # Real update action requests safe termination, waits for lifetime
                 # lock release, then uses mocked signed installer handoff.
-                release={"version":"0.3.15","version_code":18,"platform":"windows-x64","available":True,
-                         "artifact":{"name":"ThreatIntercept-Guard-0.3.15-Windows-x64-Setup.exe","size":100}}
+                release={"version":"0.3.16","version_code":19,"platform":"windows-x64","available":True,
+                         "artifact":{"name":"ThreatIntercept-Guard-0.3.16-Windows-x64-Setup.exe","size":100}}
                 staged=Path(home)/release["artifact"]["name"]
                 app.release=release;app.show("Updates")
                 def verify_inactive(*a,**kw):

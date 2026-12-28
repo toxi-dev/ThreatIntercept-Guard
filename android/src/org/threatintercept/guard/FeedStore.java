@@ -14,6 +14,14 @@ final class FeedStore {
  FeedStore(Context c){file=new AtomicFile(new File(c.getFilesDir(),"online-definitions.json"));try{current=new JSONObject(new String(file.readFully(),StandardCharsets.UTF_8));}catch(Exception ignored){}}
  Map<String,String> entries(String id){Map<String,String> out=new HashMap<>();JSONObject entry=current.optJSONObject(id);JSONObject hashes=entry==null?null:entry.optJSONObject("entries");if(hashes!=null){Iterator<String> it=hashes.keys();while(it.hasNext()){String k=it.next();if(id.equals("meta-apps")?k.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"):k.matches(FeedParser.HASH))out.put(k,hashes.optString(k));}}return out;}
  Map<String,String> hashes(){Map<String,String> m=new HashMap<>(entries("eset"));m.putAll(entries("meta-hashes"));return m;}
+ Map<String,String> lookup(String hash){
+  Map<String,String> out=new LinkedHashMap<>();
+  for(String id:new String[]{"eset","meta-hashes"}){
+   JSONObject j=current.optJSONObject(id),entries=j==null?null:j.optJSONObject("entries");
+   if(entries!=null&&entries.has(hash))out.put(id.equals("eset")?"ESET published sample":"Meta research indicator",entries.optString(hash)+" • Retrieved "+j.optString("date","Unknown"));
+  }
+  return out;
+ }
  String summary(){StringBuilder s=new StringBuilder();for(String id:IDS){JSONObject j=current.optJSONObject(id);s.append(id.equals("eset")?"ESET samples":id.equals("meta-apps")?"Meta app advisories":"Meta file signatures").append(": ");if(j==null)s.append("Not downloaded");else s.append(entries(id).size()).append(" • ").append(j.optString("date"));s.append('\n');}return s.toString().trim();}
  void save(String id,Map<String,String> values)throws Exception {JSONObject next=new JSONObject(current.toString());JSONObject item=new JSONObject();item.put("date",new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).format(new Date()));item.put("entries",new JSONObject(values));next.put(id,item);byte[] bytes=next.toString().getBytes(StandardCharsets.UTF_8);if(bytes.length>16000000)throw new IOException("Database exceeds size cap");FileOutputStream stream=null;try{stream=file.startWrite();stream.write(bytes);file.finishWrite(stream);current=next;}catch(Exception e){if(stream!=null)file.failWrite(stream);throw e;}}
  Map<String,String> eset(AtomicBoolean stop)throws Exception {

@@ -19,6 +19,17 @@ class IntelTests(unittest.TestCase):
         self.assertEqual(found[0].status,'review');self.assertFalse(found[0].confirmed)
         self.assertTrue(any('Lab A' in e for e in found[0].evidence));self.assertTrue(any('Lab B' in e for e in found[0].evidence))
         with self.assertRaises(ValueError):core.quarantine(found[0])
+    def test_local_lookup_exact_provenance_no_network(self):
+        with patch.object(intel.urllib.request,"build_opener",side_effect=AssertionError("network lookup")):
+            self.assertIn("0 matching",intel.inspect_digest(self.sha))
+            intel.replace_source("Published research","Explicit public metadata",(self.sha+"\tHarmless fixture\n").encode())
+            result=intel.inspect_digest(self.sha.upper())
+            self.assertIn("Published research — Harmless fixture",result)
+            self.assertIn("Explicit public metadata",result)
+            self.assertIn("Source snapshot SHA-256",result)
+            self.assertIn("not confirmed",result)
+            self.assertIn("Harmless antivirus test",intel.inspect_digest(core.EICAR_SHA))
+            with self.assertRaises(ValueError):intel.inspect_digest("https://example.invalid")
     def test_failed_import_preserves_snapshot(self):
         data=(self.sha+'\n').encode();intel.replace_source('list','test',data)
         with self.assertRaises(ValueError):intel.replace_source('list','test',b'invalid')
@@ -58,23 +69,23 @@ class UpdateTests(unittest.TestCase):
         payload=json.dumps(obj,separators=(',',':')).encode();sig=subprocess.run([self.exe,'dgst','-sha256','-sign',str(self.key)],input=payload,capture_output=True,check=True).stdout
         return json.dumps({'payload_b64':base64.b64encode(payload).decode(),'signature_b64':base64.b64encode(sig).decode()}).encode()
     def payload(self):
-        return {'schema':1,'product':'ThreatIntercept Guard','platform':'linux-x64','version':'0.3.15','version_code':18,'asset_url':release_config.PUBLISHER_RELEASE_ROOT+'v0.3.15/ThreatIntercept-Guard-0.3.15-Linux-x64.tar.gz','sha256':hashlib.sha256(b'harmless package').hexdigest(),'size':len(b'harmless package')}
+        return {'schema':1,'product':'ThreatIntercept Guard','platform':'linux-x64','version':'0.3.16','version_code':19,'asset_url':release_config.PUBLISHER_RELEASE_ROOT+'v0.3.16/ThreatIntercept-Guard-0.3.16-Linux-x64.tar.gz','sha256':hashlib.sha256(b'harmless package').hexdigest(),'size':len(b'harmless package')}
     def parse(self,data):return updates.decode_envelope(data,self.n,65537,release_config.ALLOWED_HOSTS,expected_platform='linux-x64')
     def test_signed_valid_signature(self):
-        r=self.parse(self.sign(self.payload()));self.assertTrue(r['available']);self.assertEqual(r['version'],'0.3.15')
+        r=self.parse(self.sign(self.payload()));self.assertTrue(r['available']);self.assertEqual(r['version'],'0.3.16')
     def test_windows_installer_manifest(self):
-        obj=self.payload();obj.update(platform="windows-x64",asset_url=release_config.PUBLISHER_RELEASE_ROOT+"v0.3.15/ThreatIntercept-Guard-0.3.15-Windows-x64-Setup.exe")
+        obj=self.payload();obj.update(platform="windows-x64",asset_url=release_config.PUBLISHER_RELEASE_ROOT+"v0.3.16/ThreatIntercept-Guard-0.3.16-Windows-x64-Setup.exe")
         result=updates.decode_envelope(self.sign(obj),self.n,65537,release_config.ALLOWED_HOSTS,expected_platform="windows-x64")
         self.assertTrue(result["available"]);self.assertTrue(result["artifact"]["name"].endswith("-Setup.exe"))
     def test_tampering_rejected(self):
         a=json.loads(self.sign(self.payload()));p=self.payload();p['size']=100; a['payload_b64']=base64.b64encode(json.dumps(p).encode()).decode()
         with self.assertRaises(ValueError):self.parse(json.dumps(a).encode())
     def test_strict_policy(self):
-        for key,value in [('version','0.1.0'),('version_code',1),('size',0),('size',True),('platform','windows-x64'),('asset_url','https://example.org/a.zip'),('asset_url','https://github.com/other/repo/releases/download/v1/ThreatIntercept-Guard-0.3.15-Linux.tar.gz'),('sha256','not-hash')]:
+        for key,value in [('version','0.1.0'),('version_code',1),('size',0),('size',True),('platform','windows-x64'),('asset_url','https://example.org/a.zip'),('asset_url','https://github.com/other/repo/releases/download/v1/ThreatIntercept-Guard-0.3.16-Linux.tar.gz'),('sha256','not-hash')]:
             obj=self.payload();obj[key]=value
             with self.subTest(key=key,value=value),self.assertRaises(ValueError):self.parse(self.sign(obj))
     def test_current_version(self):
-        p=self.payload();p['version']='0.3.14';p['version_code']=17;p['asset_url']=p['asset_url'].replace('0.3.15','0.3.14')
+        p=self.payload();p['version']='0.3.15';p['version_code']=18;p['asset_url']=p['asset_url'].replace('0.3.16','0.3.15')
         self.assertFalse(self.parse(self.sign(p))['available'])
     def test_download_correct_and_collision(self):
         art=self.parse(self.sign(self.payload()))['artifact']
@@ -91,7 +102,7 @@ class UpdateTests(unittest.TestCase):
     def test_windows_managed_installer_validation(self):
         obj=self.payload()
         obj.update(platform="windows-x64",
-                   asset_url=release_config.PUBLISHER_RELEASE_ROOT+"v0.3.15/ThreatIntercept-Guard-0.3.15-Windows-x64-Setup.exe")
+                   asset_url=release_config.PUBLISHER_RELEASE_ROOT+"v0.3.16/ThreatIntercept-Guard-0.3.16-Windows-x64-Setup.exe")
         binary=b"MZ harmless installer fixture"
         obj.update(size=len(binary),sha256=hashlib.sha256(binary).hexdigest())
         release=updates.decode_envelope(self.sign(obj),self.n,65537,release_config.ALLOWED_HOSTS,expected_platform="windows-x64")
@@ -109,7 +120,7 @@ class UpdateTests(unittest.TestCase):
             with self.assertRaises(ValueError):updates.verified_installer_file(outside,release)
             bad=dict(release,available=False)
             with self.assertRaises(ValueError):updates.stage_windows_installer(bad,threading.Event(),opener=lambda *a:io.BytesIO(binary))
-            bad=dict(release,artifact=dict(release["artifact"],name="ThreatIntercept-Guard-0.3.15-Windows-x64.zip"))
+            bad=dict(release,artifact=dict(release["artifact"],name="ThreatIntercept-Guard-0.3.16-Windows-x64.zip"))
             with self.assertRaises(ValueError):updates.stage_windows_installer(bad,threading.Event(),opener=lambda *a:io.BytesIO(binary))
             with patch.object(core,"elevated",return_value=True),self.assertRaises(ValueError):updates.windows_update_artifact(release)
 

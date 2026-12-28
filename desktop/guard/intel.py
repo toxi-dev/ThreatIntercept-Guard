@@ -155,3 +155,22 @@ def update_bazaar(api_key,cancel):
     core.check_cancel(cancel)
     count=replace_source('MalwareBazaar recent 100','Official abuse.ch API metadata, HTTPS; community classification, not quarantine authority',data,items)
     return f'{count} recent public SHA-256 indicators imported. None of your device files or hashes were sent.'
+
+def inspect_digest(value):
+    """Explain exact local indicator matches; no connection, file read or trust change."""
+    value=value.strip().lower() if isinstance(value,str) else ""
+    if not HASH.fullmatch(value):raise ValueError("Enter exactly 64 hexadecimal SHA-256 characters.")
+    if value==core.EICAR_SHA:return "Harmless antivirus test\nEICAR is deliberately non-malicious. No remediation is appropriate."
+    from . import reviewed_intel
+    with snapshot() as db:
+        rows=[] if db is None else db.execute(
+            "SELECT s.name,h.label,s.updated,s.provenance,s.source_sha256 FROM hashes h JOIN sources s ON h.source=s.name WHERE h.digest=? ORDER BY s.name",(value,)).fetchall()
+        own=reviewed_intel._get(db,"reviewed_local","sha256",value)
+        claims=0 if not reviewed_intel._table_present(db,"reviewed_imports") else db.execute(
+            "SELECT count(*) FROM reviewed_imports WHERE sha256=? AND verdict='malicious'",(value,)).fetchone()[0]
+        out=[f"{len(rows)} matching local source{'s' if len(rows)!=1 else ''} · {claims} imported malicious claim{'s' if claims!=1 else ''}"]
+        if own:out.append("Your review: "+own["verdict"].replace("_"," ")+" ("+own["reviewed_at"]+") · advisory only")
+        for name,label,updated,provenance,digest in rows:
+            out.extend((f"\n{name} — {label}",f"Imported {updated} · {provenance}",f"Source snapshot SHA-256: {digest}"))
+        out.append("\nMatches are evidence for review, not confirmed engine detections. No match does not establish safety. This lookup does not search ClamAV signatures or send your hash anywhere.")
+        return "\n".join(out)
