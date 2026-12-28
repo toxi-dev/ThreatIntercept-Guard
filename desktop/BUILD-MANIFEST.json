@@ -81,7 +81,7 @@
     "tests/test_reviewed_intel.py": "77b7045b241c918eac4ed125ae2d1ffddde2601f2869fbc3a6916a3d4b6a39bb",
     "tests/test_ui_poll.py": "b1faaff84b841580e2f6a4bfab876dce42abcf0e90b66e7bd3557c1fed7c2780",
     "tests/test_web.py": "054b1a9870b5e91def8e3a85685e8eaa01f12faedda076bd9c22d887b120fa81",
-    "tests/ui_smoke.py": "abc3f277652dc6ef7eb92ca2e09207f16451bc4dc9f96c6df160f3e07963285c",
+    "tests/ui_smoke.py": "d854fa559464af6c511163e79dead623dcc8445a8d02cdf65049acf88d59b705",
     "version-info.txt": "0cabf037c917558a1fe72502f27a5aa9fa010d457e7a9ef154072413e9721524"
   },
   "source_tests": "Source and native qualification required before publication.",

@@ -241,7 +241,7 @@ def exercise():
             prior=app.canvas.yview()[0]
             app.queue.put(("download_progress",55,100));app.drain()
             assert app.update_percent.get()==55
-            app.queue.put(("action","App update check",True,{"version":"0.3.15",""version_code":18,"available":True,"artifact":{"name":"QA.tar.gz"}}))
+            app.queue.put(("action","App update check",True,{"version":"0.3.15","version_code":18,"available":True,"artifact":{"name":"QA.tar.gz"}}))
             app.drain();assert app.body is body and abs(app.canvas.yview()[0]-prior)<.01
             app.show("Overview");app.show("Updates");root.update()
             assert app.update_percent.get()==55 and app.upbar.cget("variable")==str(app.update_percent)
@@ -317,7 +317,7 @@ def exercise():
             if os.name=="nt":
                 # Real update action requests safe termination, waits for lifetime
                 # lock release, then uses mocked signed installer handoff.
-                release={"version":"0.3.15",""version_code":18,"platform":"windows-x64","available":True,
+                release={"version":"0.3.15","version_code":18,"platform":"windows-x64","available":True,
                          "artifact":{"name":"ThreatIntercept-Guard-0.3.15-Windows-x64-Setup.exe","size":100}}
                 staged=Path(home)/release["artifact"]["name"]
                 app.release=release;app.show("Updates")
