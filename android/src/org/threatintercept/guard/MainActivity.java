@@ -329,8 +329,8 @@ public final class MainActivity extends Activity {
   }
   void indicatorLookup(){
     LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(20),dp(8),dp(20),dp(12));
-    EditText input=new EditText(this);input.setSingleLine(true);input.setHint("64-character SHA-256");input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);box.addView(input);
-    TextView result=new TextView(this);result.setText("Search exact local evidence. No network request is made.");result.setPadding(0,dp(8),0,dp(8));ScrollView evidenceScroll=new ScrollView(this);evidenceScroll.addView(result);box.addView(evidenceScroll,new LinearLayout.LayoutParams(-1,dp(210)));
+    EditText input=new EditText(this);input.setHint("64-character SHA-256");input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);input.setTypeface(android.graphics.Typeface.MONOSPACE);input.setTextSize(13);input.setSingleLine(false);input.setHorizontallyScrolling(false);input.setMinLines(2);input.setMaxLines(3);box.addView(input);
+    TextView result=new TextView(this);result.setText("Search exact local evidence. No network request is made.");result.setPadding(0,dp(8),0,dp(8));result.setMaxHeight(dp(210));result.setMovementMethod(new android.text.method.ScrollingMovementMethod());box.addView(result,new LinearLayout.LayoutParams(-1,-2));
     AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Indicator lookup").setView(box).setPositiveButton("Look up locally",null).setNeutralButton("Clear",null).setNegativeButton("Close",null).create();
     dialog.setOnShowListener(ignored->{
       dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{input.setText("");result.setText("Search exact local evidence. No network request is made.");});

@@ -39,7 +39,7 @@ jobs:
           mkdir -p screens
           gh release download android-v0.1.19 --repo toxi-dev/ThreatIntercept-Guard --pattern ThreatIntercept-Guard-Android-0.1.19.apk --output "$RUNNER_TEMP/guard.apk"
           unset GH_TOKEN
-          echo "36d245619e55447e82a7b7b6cd0ea064318c4b7163069ebe5fd15fedbc754261  $RUNNER_TEMP/guard.apk" | sha256sum -c
+          echo "f586d6c70099674ab3d3f6b3f4ffa16b46252c0075fa8dcf6fba764a08dc5212  $RUNNER_TEMP/guard.apk" | sha256sum -c
           echo no | avdmanager create avd --force --name guard-qa --package 'system-images;android-35;google_apis;x86_64' --device pixel_6
           emulator -avd guard-qa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 2048 > screens/emulator.log 2>&1 &
           timeout 300 adb wait-for-device
