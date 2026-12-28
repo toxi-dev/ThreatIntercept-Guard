@@ -785,7 +785,7 @@ class GuardApp:
             self.monitor_events=data.get("alerts",0);self.monitor_alert_poll=now+5
             latest=data.get("last_alert")
             if isinstance(latest,dict) and latest.get("status") in ("review","detected") and latest not in records:records=(records+[latest])[-monitor.MAX_ALERTS:]
-            if records!=self.monitor_alerts:
+            if records and records!=self.monitor_alerts:
                 self.monitor_alerts=records;self.refresh_monitor_alerts()
             if self.monitor_events and self.monitor_running:setvar(self.state,f"{self.monitor_events} MONITOR ALERT(S)")
         # Rebuild control availability only upon transitions, preserving alert selection.
