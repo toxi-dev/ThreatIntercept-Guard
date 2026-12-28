@@ -121,11 +121,19 @@ def exercise():
             # No real-world scanning or protection changes: verify layout using harmless UI state only.
             app.monitor_next=time.monotonic()+10
             app.monitor_running=True;app.monitor_status.set("Folder protection active · QA")
-            app.refresh_overview();assert app.overview_head.cget("text")=="Monitoring · inspection pending"
+            app.monitor_health=None
+            app.refresh_overview();assert app.overview_head.cget("text")=="Monitoring · awaiting first inspection"
             app.monitor_health={'warning':'Engine unavailable','pending':1,'time':time.monotonic()}
             app.refresh_overview();assert app.overview_head.cget("text")=="Monitoring · limited coverage"
             app.monitor_health={'warning':'','pending':0,'time':time.monotonic()}
-            app.refresh_overview();assert app.overview_head.cget("text")=="Folder protection active"
+            app.refresh_overview();assert app.overview_head.cget("text")=="Selected folders monitoring"
+            app.monitor_status.set("Device protection active · QA")
+            app.monitor_health={"warning":"Polling, not instant execution blocking.","pending":0,"scope":"device","sweeps":1,"errors":0,"skipped":0,"time":time.monotonic()}
+            app.refresh_overview();assert app.overview_head.cget("text")=="Accessible device monitoring"
+            app.monitor_health["skipped"]=1
+            app.refresh_overview();assert app.overview_head.cget("text")=="Monitoring · limited coverage"
+            app.monitor_health["time"]=time.monotonic()+1
+            app.refresh_overview();assert app.overview_head.cget("text")=="Monitoring · coverage unverified"
             app.monitor_running=False;app.monitor_status.set("Live protection off");app.refresh_overview();app.monitor_next=0
             assert app.overview_head.cget("text")=="Live protection is off"
             for name in app.nav:
@@ -233,7 +241,7 @@ def exercise():
             prior=app.canvas.yview()[0]
             app.queue.put(("download_progress",55,100));app.drain()
             assert app.update_percent.get()==55
-            app.queue.put(("action","App update check",True,{"version":"0.3.14","version_code":17,"available":True,"artifact":{"name":"QA.tar.gz"}}))
+            app.queue.put(("action","App update check",True,{"version":"0.3.15",""version_code":18,"available":True,"artifact":{"name":"QA.tar.gz"}}))
             app.drain();assert app.body is body and abs(app.canvas.yview()[0]-prior)<.01
             app.show("Overview");app.show("Updates");root.update()
             assert app.update_percent.get()==55 and app.upbar.cget("variable")==str(app.update_percent)
@@ -309,8 +317,8 @@ def exercise():
             if os.name=="nt":
                 # Real update action requests safe termination, waits for lifetime
                 # lock release, then uses mocked signed installer handoff.
-                release={"version":"0.3.14","version_code":17,"platform":"windows-x64","available":True,
-                         "artifact":{"name":"ThreatIntercept-Guard-0.3.14-Windows-x64-Setup.exe","size":100}}
+                release={"version":"0.3.15",""version_code":18,"platform":"windows-x64","available":True,
+                         "artifact":{"name":"ThreatIntercept-Guard-0.3.15-Windows-x64-Setup.exe","size":100}}
                 staged=Path(home)/release["artifact"]["name"]
                 app.release=release;app.show("Updates")
                 def verify_inactive(*a,**kw):

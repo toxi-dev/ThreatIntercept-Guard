@@ -5,6 +5,7 @@ public final class ProtectionHealthTest {
    check("Protection paused",true,true,false,400,500,2,0,0);
    check("Limited protection coverage",true,false,true,400,500,2,0,0);
    check("Waiting for inspection progress",true,false,false,400,121000,2,0,0);
+   check("Waiting for inspection progress",true,false,false,501,500,2,0,0);
    check("Initial or pending inspection",true,false,false,0,500,0,0,0);
    check("Initial or pending inspection",true,false,false,400,500,0,0,0);
    check("Initial or pending inspection",true,false,false,400,500,1,1,0);

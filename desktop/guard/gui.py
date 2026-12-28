@@ -577,13 +577,15 @@ class GuardApp:
         status=self.monitor_status.get()
         active=self.monitor_running and status.startswith(("Device protection active","Folder protection active","Limited monitoring"))
         health=self.monitor_health
-        ready=active and health is not None and not health['warning'] and not health['pending'] and time.monotonic()-health['time']<120
+        from .coverage import state as coverage_state
+        coverage=coverage_state(health,time.monotonic(),not status.startswith("Limited monitoring")) if active else "off"
+        ready=active and coverage=="monitoring" and not self.scan_running
         if self.scan_running:title="Scanning your device";detail="Local inspection in progress. You can follow activity in Scan centre.";color=TEXT
-        elif ready and not status.startswith("Limited monitoring"):title="Device protection active" if status.startswith("Device protection active") else "Folder protection active";detail=self.monitor_detail.get();color=GREEN
+        elif ready:title="Accessible device monitoring" if status.startswith("Device protection active") else "Selected folders monitoring";detail=self.monitor_detail.get();color=GREEN
         elif active:
-            title=("Monitoring · signature engine not ready" if status.startswith("Limited monitoring") else "Device monitoring · sweeping" if health and health.get("scope")=="device" else "Monitoring · limited coverage" if health and health['warning'] else "Monitoring · inspection pending")
+            title={"engine":"Monitoring · signature engine not ready","stale":"Monitoring · coverage unverified","limited":"Monitoring · limited coverage","pending":"Monitoring · inspection pending","starting":"Monitoring · awaiting first inspection"}.get(coverage,"Monitoring · coverage unverified")
             detail=self.monitor_detail.get()
-            if health and time.monotonic()-health['time']>=120:detail="Waiting for the next scan cycle; last coverage reading is over two minutes old."
+            if coverage=="stale":detail="Inspection progress is stale or unverified. No safety guarantee."
             color=AMBER
         elif self.monitor_running:title="Protection is starting or interrupted";detail=status;color=AMBER
         else:title="Live protection is off";detail="Run an on-demand scan or turn on continuous monitoring of accessible local volumes.";color=AMBER
@@ -748,7 +750,7 @@ class GuardApp:
             setvar(self.monitor_status,title+engine)
             h=self.monitor_health
             if h is None:setvar(self.monitor_detail,"Background worker is checking existing and changed files.")
-            elif now-h["time"]>=120:
+            elif not 0<=now-h["time"]<120:
                 setvar(self.monitor_status,"Background coverage status stale")
                 setvar(self.monitor_detail,"Worker heartbeat is alive, but inspection progress is over two minutes old. Coverage is unknown.")
                 self.monitor_health=None
@@ -783,7 +785,7 @@ class GuardApp:
             self.monitor_events=data.get("alerts",0);self.monitor_alert_poll=now+5
             latest=data.get("last_alert")
             if isinstance(latest,dict) and latest.get("status") in ("review","detected") and latest not in records:records=(records+[latest])[-monitor.MAX_ALERTS:]
-            if records and records!=self.monitor_alerts:
+            if records!=self.monitor_alerts:
                 self.monitor_alerts=records;self.refresh_monitor_alerts()
             if self.monitor_events and self.monitor_running:setvar(self.state,f"{self.monitor_events} MONITOR ALERT(S)")
         # Rebuild control availability only upon transitions, preserving alert selection.

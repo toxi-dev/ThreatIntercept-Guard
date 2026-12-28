@@ -37,9 +37,9 @@ jobs:
         run: |
           set -eu
           mkdir -p screens
-          gh release download android-v0.1.17 --repo toxi-dev/ThreatIntercept-Guard --pattern ThreatIntercept-Guard-Android-0.1.17.apk --output "$RUNNER_TEMP/guard.apk"
+          gh release download android-v0.1.18 --repo toxi-dev/ThreatIntercept-Guard --pattern ThreatIntercept-Guard-Android-0.1.18.apk --output "$RUNNER_TEMP/guard.apk"
           unset GH_TOKEN
-          echo "6876c1605e486cea532600c26698e4ec7b795de8fdc0db50db938beda3957f8f  $RUNNER_TEMP/guard.apk" | sha256sum -c
+          echo "13c2464998d24a53f2dfbc5bb8116c1d23b07d5a51564ab36d6d1fede06583d3  $RUNNER_TEMP/guard.apk" | sha256sum -c
           echo no | avdmanager create avd --force --name guard-qa --package 'system-images;android-35;google_apis;x86_64' --device pixel_6
           emulator -avd guard-qa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 2048 > screens/emulator.log 2>&1 &
           timeout 300 adb wait-for-device
@@ -53,11 +53,11 @@ jobs:
           adb shell settings put global animator_duration_scale 0
           sleep 20
           adb shell am force-stop com.google.android.apps.nexuslauncher || true
-          curl -fsSL --retry 2 -o "$RUNNER_TEMP/guard-prev.apk" https://github.com/toxi-dev/ThreatIntercept-Guard/releases/download/android-v0.1.16/ThreatIntercept-Guard-Android-0.1.16.apk
-          echo "8ef3aa5424bebfa8aeb2fc04666a433aae8d9486b24be86c88d5c074b9e59106  $RUNNER_TEMP/guard-prev.apk" | sha256sum -c
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/guard-prev.apk" https://github.com/toxi-dev/ThreatIntercept-Guard/releases/download/android-v0.1.17/ThreatIntercept-Guard-Android-0.1.17.apk
+          echo "6876c1605e486cea532600c26698e4ec7b795de8fdc0db50db938beda3957f8f  $RUNNER_TEMP/guard-prev.apk" | sha256sum -c
           adb install "$RUNNER_TEMP/guard-prev.apk"
           adb install -r "$RUNNER_TEMP/guard.apk"
-          adb shell dumpsys package org.threatintercept.guard | grep 'versionCode=18 '
+          adb shell dumpsys package org.threatintercept.guard | grep 'versionCode=19 '
           adb shell am start -W -n org.threatintercept.guard/.MainActivity
           sleep 5
           cat > /tmp/ui.py <<'PY'
@@ -185,11 +185,19 @@ jobs:
           assert 'Scan centre' not in labels(root),labels(root)
           print('PASS: update controls and signed-channel check stay on More, do not start an inspection; candidate feed may still point to previous release')
           subprocess.run(['adb','shell','am','start','-W','-a','android.intent.action.SEND','-t','text/plain','--es','android.intent.extra.TEXT','https://guard-test.invalid','-n','org.threatintercept.guard/.LinkCheckActivity'],check=True);time.sleep(3)
-          root=capture('shared-link');assert any(x and 'Test domain detected' in x for x in labels(root)),labels(root)
+          for attempt in range(10):
+           root=capture('shared-link')
+           if any(x and 'Test domain detected' in x for x in labels(root)):break
+           time.sleep(2)
+          else:raise AssertionError(labels(root))
           assert any(x and 'not opened or uploaded' in x for x in labels(root)),labels(root)
           subprocess.run(['adb','shell','am','force-stop','org.threatintercept.guard'],check=True)
           subprocess.run(['adb','shell','am','start','-W','-a','android.intent.action.SEND','-t','text/plain','--es','android.intent.extra.TEXT','http://identity@safe.example:8080','-n','org.threatintercept.guard/.LinkCheckActivity'],check=True);time.sleep(3)
-          root=capture('shared-reasons');combined=' '.join(labels(root))
+          for attempt in range(10):
+           root=capture('shared-reasons');combined=' '.join(labels(root))
+           if 'Destination: safe.example' in combined:break
+           time.sleep(2)
+          else:raise AssertionError(combined)
           assert all(x in combined for x in ('Destination: safe.example','before @','Plain HTTP','Non-default port','not opened or uploaded')),combined
           print('PASS: native launch, scanner navigation, network checker and explicit shared link entrypoint')
           PY
@@ -198,6 +206,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: Guard-Android-0.1.17-native-screens
+          name: Guard-Android-0.1.18-native-screens
           path: screens/
           if-no-files-found: warn
