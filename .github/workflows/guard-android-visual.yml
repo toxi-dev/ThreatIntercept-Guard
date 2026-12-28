@@ -193,7 +193,7 @@ jobs:
           print('PASS: actual local indicator lookup, harmless test recognition and clear')
           for attempt in range(10):
            root=capture('update-controls')
-           if 'Check for update' in labels(root):break
+           if 'Check for update' in labels(root) and 'Cancel update operation' in labels(root):break
            subprocess.run(['adb','shell','input','swipe','500','1750','500','750','350'],check=True);time.sleep(1)
           else:raise AssertionError('Guard update card not reachable')
           assert 'Cancel update operation' in labels(root),labels(root)
