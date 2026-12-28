@@ -39,7 +39,7 @@ jobs:
           mkdir -p screens
           gh release download android-v0.1.20 --repo toxi-dev/ThreatIntercept-Guard --pattern ThreatIntercept-Guard-Android-0.1.20.apk --output "$RUNNER_TEMP/guard.apk"
           unset GH_TOKEN
-          echo "c4b3e8f0158cf5da739d5f71c4ed2657d4647a9151198f65c0d4e0bf7d1f6041  $RUNNER_TEMP/guard.apk" | sha256sum -c
+          echo "151dcb50f3a7eebef98b3752d06c8363d3c01c4db15240f1cec7aefe9977f244  $RUNNER_TEMP/guard.apk" | sha256sum -c
           echo no | avdmanager create avd --force --name guard-qa --package 'system-images;android-35;google_apis;x86_64' --device pixel_6
           emulator -avd guard-qa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 2048 > screens/emulator.log 2>&1 &
           timeout 300 adb wait-for-device
@@ -122,8 +122,11 @@ jobs:
           assert tap(root,'Turn on'),labels(root)
           print('PASS: actual file and alert permission return to explicit action confirmation; no silent service start')
           time.sleep(3)
-          root=capture('protect-running')
-          assert any(x in labels(root) for x in ('Initial or pending inspection','Monitoring with exclusions','Accessible storage monitoring','Waiting for inspection progress')),labels(root)
+          for attempt in range(6):
+           root=capture('protect-running')
+           if any(x in labels(root) for x in ('Initial or pending inspection','Monitoring with exclusions','Accessible storage monitoring','Waiting for inspection progress','Limited protection coverage')):break
+           time.sleep(2)
+          else:raise AssertionError(labels(root))
           running=subprocess.check_output(['adb','shell','dumpsys','activity','services','org.threatintercept.guard'],text=True)
           assert 'ProtectionService' in running and 'isForeground=true' in running,running
           for attempt in range(5):

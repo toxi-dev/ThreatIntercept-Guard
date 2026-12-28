@@ -39,7 +39,7 @@ public final class MainActivity extends Activity {
     if(stateShield!=null)stateShield.state(tone,ProtectionHealth.ready(title));
     if(monitoredFiles!=null){GuardUi.replaceText(monitoredFiles,running?String.valueOf(ProtectionService.checked):"—");GuardUi.replaceText(monitorAlerts,running?String.valueOf(ProtectionService.alerts):"—");GuardUi.replaceText(monitoredFolders,running?String.valueOf(ProtectionService.volumeCount):"—");}
     if(homeStatus!=null){GuardUi.replaceText(homeStatus,title);homeStatus.setTextColor(tone);}
-    if(homeMonitorCount!=null)GuardUi.replaceText(homeMonitorCount,running?ProtectionService.checked+" inspected  ·  "+ProtectionService.alerts+" alerts":"Monitoring not started");
+    if(homeMonitorCount!=null){homeMonitorCount.setVisibility(running?View.VISIBLE:View.GONE);if(running)GuardUi.replaceText(homeMonitorCount,ProtectionService.checked+" inspected  ·  "+ProtectionService.alerts+" alerts");}
     if(liveProtectionLabel!=null)GuardUi.replaceText(liveProtectionLabel,running?"Monitoring only accessible files and visible apps.":ProtectionService.lastStopReason.isEmpty()?"Monitor downloads, shared files and visible apps.":ProtectionService.lastStopReason);
     if(protectionState!=null){GuardUi.replaceText(protectionState,title);protectionState.setTextColor(tone);}
     if(protectionDetail!=null)GuardUi.replaceText(protectionDetail,detail);
@@ -51,7 +51,7 @@ public final class MainActivity extends Activity {
     if(homeLast!=null){String h=getPreferences(0).getString("history","");int end=h.indexOf('\n');GuardUi.replaceText(homeLast,active?"Operation in progress":h.isEmpty()?"No completed operations yet":end<0?h:h.substring(0,end));}
     if(homeAccess!=null){GuardUi.replaceText(homeAccess,hasStorage()?"Files: allowed":"Files: not allowed");homeAccess.setTextColor(hasStorage()?MUTED:GuardUi.AMBER);}
     boolean alertsReady=ProtectionService.notificationsEnabled(this);
-    if(homeAlerts!=null)GuardUi.replaceText(homeAlerts,alertsReady?"Alerts: allowed":"Alerts: not allowed");
+    if(homeAlerts!=null){GuardUi.replaceText(homeAlerts,alertsReady?"Alerts: allowed":"Alerts: not allowed");homeAlerts.setTextColor(alertsReady?MUTED:GuardUi.AMBER);}
     if(protectionAlerts!=null)GuardUi.replaceText(protectionAlerts,alertsReady?"Protection notifications allowed":"Protection notifications blocked • enable both notification categories");
   }
   final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -98,7 +98,7 @@ public final class MainActivity extends Activity {
   }
   void section(String title,String subtitle){
     TextView h=text(body,title,25,WHITE);h.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));if(android.os.Build.VERSION.SDK_INT>=28)h.setAccessibilityHeading(true);
-    TextView sub=text(body,subtitle,14,MUTED);sub.setPadding(0,0,0,dp(8));
+    if(!subtitle.isEmpty()){TextView sub=text(body,subtitle,14,MUTED);sub.setPadding(0,0,0,dp(8));}
   }
   void eyebrow(LinearLayout p,String label){TextView t=text(p,label,11,MUTED);t.setLetterSpacing(.10f);t.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));}
   void actionCard(String title,String sub,String action,Runnable r){LinearLayout c=card(title);text(c,sub,14,MUTED);button(c,action,r);}
@@ -266,7 +266,7 @@ public final class MainActivity extends Activity {
     for(int i=0;i<labels.length;i++){final int index=i;ScrollView sc=new ScrollView(this);sc.setFillViewport(true);sc.setClipToPadding(false);sc.setVerticalScrollBarEnabled(false);sc.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);pane.addView(sc,new FrameLayout.LayoutParams(-1,-1));makePage(sc); // pane visibility is controlled by child page parent below
       Button tab=new Button(this);tab.setAllCaps(false);tab.setText(labels[i]);tab.setTextSize(11);tab.setPadding(dp(2),dp(7),dp(2),dp(7));tab.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));tab.setMinimumHeight(dp(49));tab.setGravity(Gravity.CENTER);tab.setCompoundDrawablePadding(dp(5));tab.setMinWidth(0);tab.setMinimumWidth(0);tab.setOnClickListener(v->nav(index));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.leftMargin=dp(2);lp.rightMargin=dp(2);if(i==5)bar.addView(tab,4,lp);else bar.addView(tab,lp);tabs.add(tab);if(i==3)tab.setVisibility(View.GONE);
       if(i==0){
-        section("Security centre","Your device at a glance.");
+        section("Security centre","");
         LinearLayout heroRow=new LinearLayout(this);heroRow.setGravity(Gravity.CENTER_VERTICAL);body.addView(heroRow,new LinearLayout.LayoutParams(-1,-2));
         stateShield=new ShieldMark(this);LinearLayout.LayoutParams shieldLp=new LinearLayout.LayoutParams(dp(51),dp(51));shieldLp.rightMargin=dp(12);heroRow.addView(stateShield,shieldLp);
         LinearLayout statusStack=column();heroRow.addView(statusStack,new LinearLayout.LayoutParams(0,-2,1));
@@ -278,7 +278,7 @@ public final class MainActivity extends Activity {
         LinearLayout accessRow=new LinearLayout(this);access.addView(accessRow);
         LinearLayout accessLabels=column();accessRow.addView(accessLabels,new LinearLayout.LayoutParams(0,-2,1));
         homeAccess=text(accessLabels,"Files: checking",14,MUTED);homeAlerts=text(accessLabels,"Alerts: checking",14,MUTED);
-        Button accessButton=GuardUi.button(this,"Manage",false,()->nav(2));accessRow.addView(accessButton,new LinearLayout.LayoutParams(-2,-2));
+        Button accessButton=GuardUi.button(this,"Manage access",false,()->nav(2));accessRow.addView(accessButton,new LinearLayout.LayoutParams(-2,-2));
         text(access,"Only full scans and live protection need file access. Quick app scans work without it.",12,MUTED);
         LinearLayout scanTile=card("Scan");
         LinearLayout scanButtons=new LinearLayout(this);scanTile.addView(scanButtons);
@@ -302,17 +302,22 @@ public final class MainActivity extends Activity {
       if(i==2){
         section("Protection centre","Manage monitoring and choose how to respond to threats.");
         LinearLayout monitor=card("Live device protection");protectionState=text(monitor,"Checking status…",23,WHITE);protectionDetail=text(monitor,"",13,MUTED);
-        LinearLayout sessionMetrics=new LinearLayout(this);monitor.addView(sessionMetrics);monitoredFiles=metric(sessionMetrics,"Inspected");monitorAlerts=metric(sessionMetrics,"Alerts");monitoredFolders=metric(sessionMetrics,"Volumes");
-        LinearLayout access=card("Required access");protectionAccess=text(access,"Checking file access",14,MUTED);button(access,"File access",this::manageAccess);
-        protectionAlerts=text(access,"Checking notifications",14,MUTED);button(access,"Notification settings",()->openAlertSettings(0));text(access,"Android grants these individually. Even a device administrator cannot read other apps’ private files.",12,MUTED);
+        LinearLayout sessionMetrics=new LinearLayout(this);monitor.addView(sessionMetrics);monitoredFiles=metric(sessionMetrics,"Inspected");monitorAlerts=metric(sessionMetrics,"Alerts");monitoredFolders=metric(sessionMetrics,"Volumes");protectionToggle=button(monitor,"Turn on protection",this::startDeviceProtection);
+        LinearLayout access=card("Required access");
+        LinearLayout filesRow=new LinearLayout(this);filesRow.setGravity(Gravity.CENTER_VERTICAL);access.addView(filesRow);
+        protectionAccess=GuardUi.label(this,"Checking file access",14,MUTED,false);filesRow.addView(protectionAccess,new LinearLayout.LayoutParams(0,-2,1));
+        filesRow.addView(GuardUi.button(this,"File access",false,this::manageAccess),new LinearLayout.LayoutParams(-2,-2));
+        LinearLayout alertsRow=new LinearLayout(this);alertsRow.setGravity(Gravity.CENTER_VERTICAL);access.addView(alertsRow);protectionAlerts=GuardUi.label(this,"Checking notifications",14,MUTED,false);alertsRow.addView(protectionAlerts,new LinearLayout.LayoutParams(0,-2,1));
+        alertsRow.addView(GuardUi.button(this,"Notifications",false,()->openAlertSettings(0)),new LinearLayout.LayoutParams(-2,-2));
+        text(access,"Device admin status does not unlock Android’s private app files.",12,MUTED);
         LinearLayout policy=card("Threat response");
         quarantineSwitch=new Switch(this);quarantineSwitch.setText("Quarantine eligible threats");quarantineSwitch.setTextColor(WHITE);quarantineSwitch.setChecked(protectionPrefs().getBoolean("quarantine",false));quarantineSwitch.setPadding(0,dp(10),0,dp(10));quarantineSwitch.setMinHeight(dp(48));quarantineSwitch.setTextSize(15);policy.addView(quarantineSwitch);
         text(policy,"Hold eligible suspected files safely until you review them. Other files stay in place with an alert.",13,MUTED);
         purgeSwitch=new Switch(this);purgeSwitch.setText("Automatic erase unavailable");purgeSwitch.setEnabled(false);purgeSwitch.setTextColor(WHITE);purgeSwitch.setPadding(0,dp(10),0,dp(10));purgeSwitch.setMinHeight(dp(48));purgeSwitch.setTextSize(15);purgeSwitch.setVisibility(View.GONE);policy.addView(purgeSwitch);
-        text(policy,"Android hash lists are research evidence, not an independent malware-engine verdict. Recoverable quarantine is available; automatic permanent deletion is disabled.",13,0xffffc27a);
+        text(policy,"Research indicators require review. Automatic permanent deletion is off.",13,0xffffc27a);
         quarantineSwitch.setOnCheckedChangeListener((v,checked)->{if(!checked)purgeSwitch.setChecked(false);});purgeSwitch.setOnCheckedChangeListener((v,checked)->{if(checked)quarantineSwitch.setChecked(true);});
-        protectionToggle=button(policy,"Turn on protection",()->startDeviceProtection());
-        text(body,"Coverage: accessible internal and removable shared storage; visible APKs. File-watch limits, periodic coverage, and inaccessible locations are reported. Protected Android/system areas are excluded.",12,MUTED);
+
+        text(body,"Covers accessible shared storage and visible APKs. Android/private data and protected system areas are excluded.",12,MUTED);
         actionCard("Quarantine","Review safely isolated files.","View quarantine",()->showQuarantine());
         actionCard("Threat alerts","Review recent findings stored only on this device.","View alerts",()->new AlertDialog.Builder(this).setTitle("Protection alerts").setMessage(protectionPrefs().getString("alerts","No live protection alerts yet.")).setPositiveButton("Close",null).show());
         actionCard("App privacy","Review sensitive permissions, app advisories and signing identities.","Inspect installed apps",()->start("Permission review",()->audit()));
@@ -450,7 +455,7 @@ public final class MainActivity extends Activity {
   android.content.SharedPreferences protectionPrefs(){return getSharedPreferences("protection",MODE_PRIVATE);}
   void showProtection(){nav(2);}
   void startDeviceProtection(){
-    if(ProtectionService.running){stopService(new Intent(this,ProtectionService.class));purgeSwitch.setChecked(false);return;}
+    if(ProtectionService.running){stopService(new Intent(this,ProtectionService.class));purgeSwitch.setChecked(false);scrolls.get(2).scrollTo(0,0);refreshDashboard();return;}
     if(active){Toast.makeText(this,"Finish the current inspection first.",Toast.LENGTH_SHORT).show();return;}
     if(!hasStorage()){requestFileAccessFor(ACCESS_PROTECT);return;}
     if(!ProtectionService.notificationsEnabled(this)){
@@ -459,7 +464,7 @@ public final class MainActivity extends Activity {
     final boolean quarantine=quarantineSwitch.isChecked(),purge=false;
     String response=quarantine?"Guard will isolate eligible files in ordinary personal folders where an atomic, safe quarantine is possible. "+(purge?"WARNING: exact confirmed trusted matches may be permanently erased after verified quarantine. There is no recovery. ":"Suspected files remain quarantined for your review. "):"Review-only mode: no files moved or erased. ";
     new AlertDialog.Builder(this).setTitle("Turn on live device protection?").setMessage("Guard monitors all available readable shared storage volumes and visible APKs. Coverage is bounded by Android permissions, file sizes and watcher limits; periodic inspection revisits other directories. Private and system files are excluded. A visible notification stays active. "+response)
-      .setPositiveButton("Turn on",(d,i)->{try{protectionPrefs().edit().putBoolean("quarantine",quarantine).apply();Intent service=new Intent(this,ProtectionService.class).setAction(ProtectionService.START).putExtra("quarantine",quarantine).putExtra("purgeConfirmed",purge);startForegroundService(service);purgeSwitch.setChecked(false);}catch(Exception e){Toast.makeText(this,"Cannot start: "+e.getMessage(),Toast.LENGTH_LONG).show();}}).setNegativeButton("Cancel",null).show();
+      .setPositiveButton("Turn on",(d,i)->{try{protectionPrefs().edit().putBoolean("quarantine",quarantine).apply();Intent service=new Intent(this,ProtectionService.class).setAction(ProtectionService.START).putExtra("quarantine",quarantine).putExtra("purgeConfirmed",purge);startForegroundService(service);purgeSwitch.setChecked(false);scrolls.get(2).scrollTo(0,0);}catch(Exception e){Toast.makeText(this,"Cannot start: "+e.getMessage(),Toast.LENGTH_LONG).show();}}).setNegativeButton("Cancel",null).show();
   }
   void showQuarantine(){List<QuarantineStore.Entry> entries=new QuarantineStore(this).list();if(entries.isEmpty()){new AlertDialog.Builder(this).setTitle("Quarantine").setMessage("No recoverable items on available storage volumes.").setPositiveButton("Close",null).show();return;}String[] labels=new String[entries.size()];for(int i=0;i<entries.size();i++){QuarantineStore.Entry e=entries.get(i);labels[i]=new File(e.original).getName()+" • "+(e.confirmed?"Known signature":"Review required");}new AlertDialog.Builder(this).setTitle("Recoverable quarantine").setItems(labels,(d,i)->quarantineActions(entries.get(i))).setNegativeButton("Close",null).show();}
   void quarantineActions(QuarantineStore.Entry e){new AlertDialog.Builder(this).setTitle(new File(e.original).getName()).setMessage(e.reason+"\nSHA-256 "+e.hash+"\nQuarantined copies cannot be automatically opened. Delete only when sure, or restore a copy to a location you explicitly choose.").setNeutralButton("Restore copy",(d,i)->{new AlertDialog.Builder(this).setTitle("Restore potentially unsafe file?").setMessage("A copy will be written to your chosen destination and verified. Quarantined original remains; do not execute or open the restored file unless you have checked it.").setPositiveButton("Choose destination",(a,b)->{pendingRestore=e;Intent dest=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,new File(e.original).getName()+".restored");startActivityForResult(dest,RESTORE_COPY);}).setNegativeButton("Cancel",null).show();}).setPositiveButton("Delete permanently",(d,i)->new AlertDialog.Builder(this).setTitle("Permanently erase quarantine item?").setMessage("This removes the recoverable quarantined copy. It cannot be undone. Guard will verify its identity first.").setPositiveButton("Delete",(a,b)->start("Quarantine erasure",()->{new QuarantineStore(this).erase(e);finding("DELETED","Verified quarantined copy permanently removed");})).setNegativeButton("Cancel",null).show()).setNegativeButton("Back",null).show();}
