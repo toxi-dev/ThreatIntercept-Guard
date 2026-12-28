@@ -37,9 +37,9 @@ jobs:
         run: |
           set -eu
           mkdir -p screens
-          gh release download android-v0.1.16 --repo toxi-dev/ThreatIntercept-Guard --pattern ThreatIntercept-Guard-Android-0.1.16.apk --output "$RUNNER_TEMP/guard.apk"
+          gh release download android-v0.1.17 --repo toxi-dev/ThreatIntercept-Guard --pattern ThreatIntercept-Guard-Android-0.1.17.apk --output "$RUNNER_TEMP/guard.apk"
           unset GH_TOKEN
-          echo "8ef3aa5424bebfa8aeb2fc04666a433aae8d9486b24be86c88d5c074b9e59106  $RUNNER_TEMP/guard.apk" | sha256sum -c
+          echo "6876c1605e486cea532600c26698e4ec7b795de8fdc0db50db938beda3957f8f  $RUNNER_TEMP/guard.apk" | sha256sum -c
           echo no | avdmanager create avd --force --name guard-qa --package 'system-images;android-35;google_apis;x86_64' --device pixel_6
           emulator -avd guard-qa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 2048 > screens/emulator.log 2>&1 &
           timeout 300 adb wait-for-device
@@ -53,11 +53,11 @@ jobs:
           adb shell settings put global animator_duration_scale 0
           sleep 20
           adb shell am force-stop com.google.android.apps.nexuslauncher || true
-          curl -fsSL --retry 2 -o "$RUNNER_TEMP/guard-prev.apk" https://github.com/toxi-dev/ThreatIntercept-Guard/releases/download/android-v0.1.15/ThreatIntercept-Guard-Android-0.1.15.apk
-          echo "8c04d00473f84533020efc5bb83a58380e06150bf61add7e15625917da4d9dd8  $RUNNER_TEMP/guard-prev.apk" | sha256sum -c
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/guard-prev.apk" https://github.com/toxi-dev/ThreatIntercept-Guard/releases/download/android-v0.1.16/ThreatIntercept-Guard-Android-0.1.16.apk
+          echo "8ef3aa5424bebfa8aeb2fc04666a433aae8d9486b24be86c88d5c074b9e59106  $RUNNER_TEMP/guard-prev.apk" | sha256sum -c
           adb install "$RUNNER_TEMP/guard-prev.apk"
           adb install -r "$RUNNER_TEMP/guard.apk"
-          adb shell dumpsys package org.threatintercept.guard | grep 'versionCode=17 '
+          adb shell dumpsys package org.threatintercept.guard | grep 'versionCode=18 '
           adb shell am start -W -n org.threatintercept.guard/.MainActivity
           sleep 5
           cat > /tmp/ui.py <<'PY'
@@ -198,6 +198,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: Guard-Android-0.1.16-native-screens
+          name: Guard-Android-0.1.17-native-screens
           path: screens/
           if-no-files-found: warn

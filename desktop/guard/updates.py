@@ -93,8 +93,7 @@ def check(cancel):
     core.check_cancel(cancel)
     return decode_envelope(raw,int(release_config.PUBLIC_N,16),release_config.PUBLIC_E,release_config.ALLOWED_HOSTS,expected_platform=key)
 
-def verified_download(artifact,directory,cancel,hosts,progress=lambda a,b:None,opener=open_https):
-    """Accept only an artifact from a verified manifest, verify before atomic publish; never open/execute."""
+def validated_download_dir(artifact,directory,hosts):
     name=artifact['name'];size=artifact['size'];digest=artifact['sha256']
     if release_asset(artifact['url'],hosts)!=name:raise ValueError('Asset filename mismatch')
     if not FILENAME.fullmatch(name) or not 1<=size<=MAX_ARTIFACT or not re.fullmatch(r'[0-9a-f]{64}',digest):raise ValueError('Invalid artifact')
@@ -104,6 +103,12 @@ def verified_download(artifact,directory,cancel,hosts,progress=lambda a,b:None,o
     if os.name!='nt':
         st=dest.stat()
         if st.st_uid!=os.geteuid() or st.st_mode&0o022:raise ValueError('Select a folder owned by you and not writable by other users')
+    return dest
+
+def verified_download(artifact,directory,cancel,hosts,progress=lambda a,b:None,opener=open_https):
+    """Accept only an artifact from a verified manifest, verify before atomic publish; never open/execute."""
+    dest=validated_download_dir(artifact,directory,hosts)
+    name=artifact['name'];size=artifact['size'];digest=artifact['sha256']
     target=dest/name
     if target.exists() or target.is_symlink():raise FileExistsError('An update file already exists; choose another folder')
     fd,tmp=tempfile.mkstemp(prefix='.guard-update-',suffix='.part',dir=dest);tmpp=Path(tmp)
@@ -164,10 +169,48 @@ def private_update_dir(p,create=True):
         raise PermissionError("Update directory ownership or private-write permissions could not be verified.")
     return p
 
+def reusable_windows_installer(release,storage,cancel):
+    """Reuse only an exact newer signed installer in a bounded managed cache."""
+    a=windows_update_artifact(release)
+    visits=0
+    with os.scandir(storage) as entries:
+        for entry in entries:
+            core.check_cancel(cancel)
+            visits+=1
+            if visits>128:break
+            if not entry.name.startswith("install-") or not entry.is_dir(follow_symlinks=False):continue
+            candidate=Path(entry.path)/a["name"]
+            try:
+                st=candidate.lstat()
+                if core.reparse(st) or not stat.S_ISREG(st.st_mode) or st.st_size!=a["size"]:continue
+                verified=verified_installer_file(candidate,release)
+                core.check_cancel(cancel)
+                return verified
+            except (OSError,ValueError):
+                continue
+    return None
+
+def verified_download_or_reuse(artifact,directory,cancel,hosts,progress=lambda a,b:None,opener=open_https):
+    """A portable download may be reused, but never overwrite an existing file."""
+    target=validated_download_dir(artifact,directory,hosts)/artifact["name"]
+    if target.exists() or target.is_symlink():
+        core.check_cancel(cancel)
+        st=target.lstat()
+        if core.reparse(st) or not stat.S_ISREG(st.st_mode) or st.st_size!=artifact["size"]:raise FileExistsError("Existing file does not match the signed release; choose a different folder.")
+        digest,st=core.hash_file(target)
+        core.check_cancel(cancel)
+        if st.st_nlink!=1 or digest!=artifact["sha256"]:raise FileExistsError("Existing file does not match the signed release; choose a different folder.")
+        progress(artifact["size"],artifact["size"])
+        return target
+    return verified_download(artifact,directory,cancel,hosts,progress,opener)
+
 def stage_windows_installer(release,cancel,progress=lambda a,b:None,opener=open_https):
     a=windows_update_artifact(release)
     root=private_update_dir(core.STATE)
     storage=private_update_dir(root/"updates")
+    cached=reusable_windows_installer(release,storage,cancel)
+    if cached is not None:
+        progress(a["size"],a["size"]);return cached
     stage=private_update_dir(Path(tempfile.mkdtemp(prefix="install-",dir=storage)))
     try:
         return verified_download(a,stage,cancel,release_config.ALLOWED_HOSTS,progress,opener)

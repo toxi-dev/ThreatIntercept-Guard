@@ -18,17 +18,28 @@ final class ReleaseCheck {
   URI uri=new URI(url);if(!"https".equals(uri.getScheme())||!"github.com".equals(uri.getHost())||uri.getUserInfo()!=null||uri.getPort()!=-1||uri.getFragment()!=null||uri.getQuery()!=null||!uri.getRawPath().matches("/toxi-dev/ThreatIntercept-Guard/releases/download/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\\.apk"))throw new IOException("Unsafe release URL");if(code==installed)throw new NoUpdate();return new Release(code,version,url,hash,size);
  }
  static Release check(Context ctx,String url,AtomicBoolean stop)throws Exception {
-  PackageInfo installed=ctx.getPackageManager().getPackageInfo(PACKAGE,flags());signer(installed);long installedCode=Build.VERSION.SDK_INT>=28?installed.getLongVersionCode():installed.versionCode;PublicKey key=KeyFactory.getInstance("RSA").generatePublic(new java.security.spec.X509EncodedKeySpec(Base64.decode(PUB,Base64.DEFAULT)));
+  PackageInfo installed=ctx.getPackageManager().getPackageInfo(PACKAGE,flags());signer(installed);long installedCode=Build.VERSION.SDK_INT>=28?installed.getLongVersionCode():installed.versionCode;StagedUpdate.pruneInstalled(ctx.getCacheDir(),installedCode);PublicKey key=KeyFactory.getInstance("RSA").generatePublic(new java.security.spec.X509EncodedKeySpec(Base64.decode(PUB,Base64.DEFAULT)));
   org.json.JSONObject envelope=new org.json.JSONObject(new String(FeedStore.download(url+"?check="+System.currentTimeMillis(),32768,stop),StandardCharsets.UTF_8));byte[] payload=Base64.decode(envelope.getString("payload_b64"),Base64.DEFAULT),signature=Base64.decode(envelope.getString("signature_b64"),Base64.DEFAULT);return verifyManifest(payload,signature,key,installedCode);
+ }
+ static File cached(Context ctx,Release r,AtomicBoolean stop)throws Exception{
+  if(r==null||stop.get())return null;
+  File apk=StagedUpdate.file(ctx.getCacheDir(),r.version,r.hash);
+  if(!StagedUpdate.matches(apk,r.size,r.hash,stop))return null;
+  PackageInfo installed=ctx.getPackageManager().getPackageInfo(PACKAGE,flags());signer(installed);
+  long installedCode=Build.VERSION.SDK_INT>=28?installed.getLongVersionCode():installed.versionCode;
+  if(r.version<=installedCode)return null;
+  PackageInfo p=ctx.getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(),flags());
+  if(p==null||!PACKAGE.equals(p.packageName)||!(Build.VERSION.SDK_INT>=28?p.getLongVersionCode()==r.version:p.versionCode==r.version))return null;
+  signer(p);return apk;
  }
  interface DownloadProgress {void transferred(long done,long total);}
  static File fetch(Context ctx,Release r,AtomicBoolean stop)throws Exception {return fetch(ctx,r,stop,(done,total)->{});}
  static File fetch(Context ctx,Release r,AtomicBoolean stop,DownloadProgress progress)throws Exception {
   // Verified signed manifest authorizes the release URL; redirect to HTTPS GitHub/CDN only, never HTTP.
-  URL u=new URL(r.url);File temp=new File(ctx.getCacheDir(),"guard-update-staging.apk"),apk=new File(ctx.getCacheDir(),"guard-update.apk");if(apk.exists()&&!apk.delete())throw new IOException("Cannot clear old update");MessageDigest sha=MessageDigest.getInstance("SHA-256");long size=0;
+  File existing=cached(ctx,r,stop);if(existing!=null){progress.transferred(r.size,r.size);return existing;}if(stop.get())throw new InterruptedIOException("Cancelled");URL u=new URL(r.url);File temp=File.createTempFile("guard-update-staging-",".apk",ctx.getCacheDir()),apk=StagedUpdate.file(ctx.getCacheDir(),r.version,r.hash);MessageDigest sha=MessageDigest.getInstance("SHA-256");long size=0;
   try {javax.net.ssl.HttpsURLConnection c=null;try{for(int hops=0;hops<4;hops++){c=(javax.net.ssl.HttpsURLConnection)u.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(15000);int response=c.getResponseCode();if(response==200)break;if(response!=301&&response!=302&&response!=303&&response!=307&&response!=308)throw new IOException("HTTP "+response);String loc=c.getHeaderField("Location");c.disconnect();c=null;URL next=new URL(u,loc);if(!next.getProtocol().equals("https")||next.getUserInfo()!=null||next.getPort()!=-1||!(next.getHost().equals("github.com")||next.getHost().equals("release-assets.githubusercontent.com")||next.getHost().equals("objects.githubusercontent.com")))throw new IOException("Untrusted release redirect");u=next;}
    if(c==null||c.getResponseCode()!=200||c.getContentLengthLong()>r.size)throw new IOException("Release download failed or too large");try(InputStream in=c.getInputStream();FileOutputStream out=new FileOutputStream(temp)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){if(stop.get())throw new InterruptedIOException("Cancelled");size+=n;if(size>r.size)throw new IOException("APK size limit");sha.update(b,0,n);out.write(b,0,n);progress.transferred(size,r.size);}out.getFD().sync();}}finally{if(c!=null)c.disconnect();}
-   if(size!=r.size||!hex(sha.digest()).equals(r.hash))throw new IOException("APK digest mismatch");PackageInfo p=ctx.getPackageManager().getPackageArchiveInfo(temp.getAbsolutePath(),flags());if(p==null||!PACKAGE.equals(p.packageName)||!(Build.VERSION.SDK_INT>=28?p.getLongVersionCode()==r.version:p.versionCode==r.version))throw new IOException("APK identity or version mismatch");signer(p);if(!temp.renameTo(apk))throw new IOException("Cannot stage verified APK");return apk;
+   if(size!=r.size||!hex(sha.digest()).equals(r.hash))throw new IOException("APK digest mismatch");PackageInfo p=ctx.getPackageManager().getPackageArchiveInfo(temp.getAbsolutePath(),flags());if(p==null||!PACKAGE.equals(p.packageName)||!(Build.VERSION.SDK_INT>=28?p.getLongVersionCode()==r.version:p.versionCode==r.version))throw new IOException("APK identity or version mismatch");signer(p);if(stop.get())throw new InterruptedIOException("Cancelled");StagedUpdate.publish(temp,apk);return apk;
   }finally{temp.delete();}
  }
 }

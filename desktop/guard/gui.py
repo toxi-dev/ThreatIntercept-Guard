@@ -1029,7 +1029,7 @@ class GuardApp:
         if not p:return
         if not messagebox.askyesno("Download signed update",f"Download {a['name']} ({format_bytes(a['size'])}) from the official release channel? Guard verifies the signature and package digest. You install this portable package yourself; no existing files will be overwritten.",parent=self.root):return
         self.cancel=threading.Event();self.update_kind="download";self.update_percent.set(0);self.update_progress.set("Starting verified download…")
-        self.background_action("App update download",lambda:updates.verified_download(a,p,self.cancel,release_config.ALLOWED_HOSTS,lambda n,total:self.queue.put(("download_progress",n,total))))
+        self.background_action("App update download",lambda:updates.verified_download_or_reuse(a,p,self.cancel,release_config.ALLOWED_HOSTS,lambda n,total:self.queue.put(("download_progress",n,total))))
         self.show("Updates")
     def start_windows_download(self):
         if not self.install_request or self.scan_running or self.update_running or self.monitor_running:return
