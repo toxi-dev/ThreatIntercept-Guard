@@ -18,6 +18,8 @@ def exercise():
             errors=[]
             root.report_callback_exception=lambda t,v,tb:errors.append(str(v))
             app=GuardApp(root)
+            assert float(app.canvas.itemcget(app.body_window,"width")) >= 320, "initial Canvas placeholder must not be 1px"
+            assert not app.auto_update.started, "local update worker must not start during first page construction"
             root.geometry("1250x830+0+0");root.update_idletasks();root.update()
             end=time.monotonic()+10
             while (app.monitor_phase=="unknown" or app.web_loading or not app.auto_update.ready) and time.monotonic()<end:
@@ -80,14 +82,9 @@ def exercise():
             from tkinter import ttk
             assert isinstance(app.nav["Overview"],ttk.Button)
             assert app.nav["Overview"].cget("style")=="Selected.Nav.TButton"
-            if os.name=="nt":
-                assert not app.style.layout("Accent.TButton")[0][0].startswith("Guard.")
-                assert not app.style.layout("Surface.TFrame")[0][0].startswith("Guard.")
-                assert not app._surface_images, "Windows must not composite transparent nine-slice surfaces"
-            else:
-                assert app.style.layout("Accent.TButton")[0][0].startswith("Guard.")
-                assert app.style.layout("Surface.TFrame")[0][0].startswith("Guard.")
-                assert 0<len(app._surface_images)<=18
+            assert not app.style.layout("Accent.TButton")[0][0].startswith("Guard.")
+            assert not app.style.layout("Surface.TFrame")[0][0].startswith("Guard.")
+            assert not app._surface_images, "No platform should compose transparent nine-slice surfaces"
             previous=app.body
             real_monitor=app.page_monitor
             def invisible_construction():
@@ -253,7 +250,7 @@ def exercise():
             prior=app.canvas.yview()[0]
             app.queue.put(("download_progress",55,100));app.drain()
             assert app.update_percent.get()==55
-            app.queue.put(("action","App update check",True,{"version":"0.3.17","version_code":20,"available":True,"artifact":{"name":"QA.tar.gz"}}))
+            app.queue.put(("action","App update check",True,{"version":"0.3.18","version_code":21,"available":True,"artifact":{"name":"QA.tar.gz"}}))
             app.drain();assert app.body is body and abs(app.canvas.yview()[0]-prior)<.01
             app.show("Overview");app.show("Updates");root.update()
             assert app.update_percent.get()==55 and app.upbar.cget("variable")==str(app.update_percent)
@@ -329,8 +326,8 @@ def exercise():
             if os.name=="nt":
                 # Real update action requests safe termination, waits for lifetime
                 # lock release, then uses mocked signed installer handoff.
-                release={"version":"0.3.17","version_code":20,"platform":"windows-x64","available":True,
-                         "artifact":{"name":"ThreatIntercept-Guard-0.3.17-Windows-x64-Setup.exe","size":100}}
+                release={"version":"0.3.18","version_code":21,"platform":"windows-x64","available":True,
+                         "artifact":{"name":"ThreatIntercept-Guard-0.3.18-Windows-x64-Setup.exe","size":100}}
                 staged=Path(home)/release["artifact"]["name"]
                 app.release=release;app.show("Updates")
                 assert core.access_mode() in ("normal","admin_limited","elevated"),core.access_mode()

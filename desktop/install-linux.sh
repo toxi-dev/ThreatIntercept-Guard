@@ -10,9 +10,9 @@ from guard import background, login_startup, __version__
 try:
  with background.maintenance():
   source=Path.cwd()
-  dest=Path.home()/'.local/share/threatintercept-guard/0.3.16'
+  dest=Path.home()/'.local/share/threatintercept-guard'/__version__
   if dest.exists():
-   print('Version 0.3.16 already present:',dest)
+   print(f'Version {__version__} already present:',dest)
   else:
    dest.parent.mkdir(parents=True,exist_ok=True)
    shutil.copytree(source,dest,ignore=shutil.ignore_patterns('*.pyc','__pycache__','*.zip','*.tar.gz'))

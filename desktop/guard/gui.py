@@ -24,6 +24,8 @@ class GuardApp:
         width=max(860,min(1250,root.winfo_screenwidth()-80))
         height=max(580,min(830,root.winfo_screenheight()-100))
         root.geometry(f"{width}x{height}");root.minsize(860,580);root.configure(bg=BG)
+        # Tk initially reports 1px until the window manager realizes the shell.
+        self._initial_canvas_width=max(320,width-230)
         global FONT
         available=set(tkfont.families(root))
         preferred=("Segoe UI Variable","Segoe UI") if os.name=="nt" else ("Inter","Noto Sans","Ubuntu","Liberation Sans","DejaVu Sans")
@@ -55,15 +57,23 @@ class GuardApp:
         self.web_loading=True;self.web_store=web.ListStore(Path.home()/".threatintercept-guard"/"web-domains.txt",load=False);self.web_proxy=None;self.web_busy=False;self.web_auto=tk.BooleanVar(value=False);self.web_next=0.;self.web_last_block=0;self.web_bell=0.;self.web_footer=tk.StringVar(value="Web DNS proxy off");self.web_status=tk.StringVar(value="Local DNS proxy off");self.web_ip=tk.StringVar();self.web_name=tk.StringVar()
         self._monitor_poll=Poll();self._metadata_poll=Poll();self._feed_load=Poll();self._metadata_next=0.;self.cached_history_summary=None;self.cached_intel_text="Checking local indicators…";self._last_observation=time.monotonic()
         self.intel_update_title=tk.StringVar(value="Checking local indicators…");self.intel_update_details=tk.StringVar(value="");self.reviewed_summary_text=tk.StringVar(value="Checking reviewed knowledge… · Local only; never auto-purge.")
-        self._feed_load.request(self.web_store.load_cached)
         self.auto_update=auto_update_page.Controller(self)
         self.create_shell()
-        self.refresh_background()
         self.show("Overview")
         root.protocol("WM_DELETE_WINDOW",self.on_close)
-        root.after(100,self.drain)
+        # Paint the fully constructed initial dashboard before CPU-intensive
+        # local feed parsing, engine discovery or background status reads.
+        # The detached worker continues independently; status remains unknown
+        # (not falsely safe) until its real observations arrive.
+        root.after_idle(lambda:root.after(100,self.start_initial_workers))
+    def start_initial_workers(self):
+        if self.closed:return
+        self.auto_update.start()
+        self._feed_load.request(self.web_store.load_cached)
+        self.refresh_background()
         self.probe_engine()
         if os.name=="nt":self.refresh_defender_status()
+        self.root.after(25,self.drain)
     def refresh_defender_status(self):
         if os.name!="nt" or self.closed or self.defender_busy:return
         self.defender_busy=True;self.defender_next=time.monotonic()+120
@@ -73,46 +83,11 @@ class GuardApp:
             if not self.closed:self.queue.put(("defender_status",status))
         threading.Thread(target=read_status,daemon=True).start()
     def setup_surfaces(self):
-        # Load pre-generated antialiased 9-slice artwork. This removes
-        # >300,000 Python pixel samples from every application launch.
+        # Native opaque surfaces avoid Tk's transparent stretched image
+        # compositor path on Win32 as well as X11/XWayland. Keep one
+        # cross-platform native layout; no nine-slice image allocation.
         self._surface_images={}
-        # Win32 redraws separate native child windows while ttk's transparent
-        # stretched image elements can paint stale surfaces on page switches.
-        # Keep the identical controls and colour hierarchy with opaque native
-        # elements, rather than compositing transparent nine-slices on Windows.
-        if os.name=="nt":
-            self.setup_opaque_surfaces()
-            return
-        def image(name):
-            if name not in self._surface_images:
-                self._surface_images[name]=tk.PhotoImage(master=self.root,file=ASSETS/"ui"/(name+".png"))
-            return self._surface_images[name]
-        def button_style(style,normal,active,pressed,disabled,focus,fg=TEXT,radius=8,padding=(9,3),bold=False,anchor="center",back=PANEL):
-            name="Guard."+style.replace(".","_")+".border"
-            states=(("disabled",image(disabled)),("focus",image(focus)),("pressed",image(pressed)),("active",image(active)))
-            self.style.element_create(name,"image",image(normal),*states,border=radius+1,sticky="nsew")
-            self.style.layout(style,[(name,{"sticky":"nsew","children":[("Button.padding",{"sticky":"nsew","children":[("Button.label",{"sticky":"nsew"})]})]})])
-            self.style.configure(style,background=back,foreground=fg,width=0,padding=padding,font=(FONT[0],10,"bold" if bold else "normal"),anchor=anchor)
-            # Transparent rounded corners must take the containing surface's
-            # colour, not the old rectangular button background on hover.
-            self.style.map(style,foreground=[("disabled","#858A96"),("!disabled",fg)],background=[("disabled",back),("active",back),("!active",back)])
-        button_style("TButton","secondary","secondary-hot","secondary-down","secondary-off","secondary-focus")
-        button_style("Accent.TButton","primary","primary-hot","primary-down","primary-off","primary-focus",fg="#FFFFFF",bold=True)
-        button_style("Hero.TButton","secondary","secondary-hot","secondary-down","secondary-off","secondary-focus",back=HERO)
-        button_style("HeroAccent.TButton","primary","primary-hot","primary-down","primary-off","primary-focus",fg="#FFFFFF",bold=True,back=HERO)
-        button_style("Rail.TButton","rail","rail-hot","rail-hot","rail","rail-focus",fg=MUTED,radius=10,padding=(4,3),anchor="center",back=SIDEBAR)
-        button_style("Selected.Rail.TButton","rail-selected","rail-selected-hot","rail-selected-hot","rail-selected","rail-selected-focus",radius=10,padding=(4,3),bold=True,back=SIDEBAR)
-        # A single clean tab row, with its active underline drawn by a
-        # real frame. Native focus semantics remain in the ttk widget.
-        for style,foreground in (("Nav.TButton",MUTED),("Selected.Nav.TButton",TEXT)):
-            self.style.layout(style,[("Button.focus",{"sticky":"nsew","children":[("Button.padding",{"sticky":"nsew","children":[("Button.label",{"sticky":"nsew"})]})]})])
-            self.style.configure(style,background=BG,foreground=foreground,width=0,padding=(14,7),font=(FONT[0],10,"bold" if style.startswith("Selected") else "normal"),focuscolor="#B2BDD0")
-            self.style.map(style,foreground=[("active",TEXT),("disabled","#858A96"),("!active",foreground)])
-        for style,asset in (("Surface.TFrame","surface"),("Hero.TFrame","hero")):
-            name="Guard."+style.replace(".","_")+".surface"
-            self.style.element_create(name,"image",image(asset),border=16,sticky="nsew")
-            self.style.layout(style,[(name,{"sticky":"nsew"})])
-            self.style.configure(style,background=BG)
+        self.setup_opaque_surfaces()
     def setup_opaque_surfaces(self):
         layout=self.style.layout("TButton")
         for name,base,fg,active,pressed,back,pad,bold in (
@@ -258,7 +233,7 @@ class GuardApp:
         self.scroll.pack(side="right",fill="y",padx=(8,0));self.canvas.pack(side="left",fill="both",expand=True)
         self.canvas.configure(yscrollcommand=self.scroll.set)
         self.body=self.frame(self.canvas,BG)
-        self.body_window=self.canvas.create_window((0,0),window=self.body,anchor="nw")
+        self.body_window=self.canvas.create_window((0,0),window=self.body,anchor="nw",width=self._initial_canvas_width)
         self._layout_width=0;self._last_scrollregion=None;self._wrap_dirty=True
         self._wrap_widgets=[];self._wrap_budget=0;self._layout_passes=0
         self.body.bind("<Configure>",self.schedule_layout)
@@ -303,7 +278,10 @@ class GuardApp:
         self._layout_job=None
         if self.closed or not self.body.winfo_exists():return
         self._layout_passes+=1
-        width=max(1,self.canvas.winfo_width());height=max(1,self.canvas.winfo_height())
+        width=self.canvas.winfo_width();height=self.canvas.winfo_height()
+        # Never shrink an unrealized viewport to its placeholder 1px size.
+        # The next real Configure event performs the normal layout.
+        if width<=1 or height<=1:return
         old_view=self.canvas.yview()
         at_bottom=old_view[0]>0 and old_view[1]>=.999
         at_top=old_view[0]<=.001
@@ -369,10 +347,16 @@ class GuardApp:
         new_body.bind("<Configure>",self.schedule_layout)
         # Replacing the whole attached frame avoids a visible intermediate
         # page containing only some of the new controls.
-        width=max(1,self.canvas.winfo_width())
-        self.canvas.itemconfigure(self.body_window,window=new_body,width=width,height=0)
+        measured=self.canvas.winfo_width()
+        width=measured if measured>1 else self._initial_canvas_width
+        # Give each fully-built frame its own Canvas window item. Reusing an
+        # item while destroying the previous native child can leave stale
+        # window/compositor state. This swap runs without pumping Tk events.
+        old_window=self.body_window
+        self.body_window=self.canvas.create_window((0,0),window=new_body,anchor="nw",width=width)
+        self.canvas.delete(old_window)
         old_body.destroy()
-        self._layout_width=width
+        self._layout_width=measured if measured>1 else 0
         group=self.group_for[page];self.group_last[group]=page
         self.header.configure(text={"Overview":"Security centre","Web":"Web protection","Link":"Link checker","Breach":"Breach check","Processes":"Process activity","Health":"Device health","Monitor":"Live protection","Scan":"Scan centre","Results":"Threat findings","Intelligence":"Threat intelligence","History":"Activity","Settings":"Preferences"}.get(page,page))
         self.eyebrow.configure(text=group.upper())
@@ -1348,4 +1332,16 @@ class GuardApp:
         # The explicitly started worker owns its own lifetime lock and continues.
         self.close_ui()
 def launch():
-    root=tk.Tk();GuardApp(root);root.mainloop()
+    # Build and settle the real dashboard before exposing the first window.
+    # This avoids a visible shell/sidebar with a blank 1px content viewport.
+    root=tk.Tk()
+    root.withdraw()
+    try:
+        GuardApp(root)
+        root.update_idletasks()
+        root.deiconify()
+        root.mainloop()
+    except BaseException:
+        try:root.destroy()
+        except tk.TclError:pass
+        raise

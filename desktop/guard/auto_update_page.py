@@ -25,7 +25,11 @@ class Controller:
         self.root=app.root
         self.root.bind("<Destroy>",self._destroy,add="+")
         self.thread=threading.Thread(target=auto_updates.worker,args=(self.stop,self._post,self.wake),daemon=True)
-        self.thread.start()
+        self.started=False
+
+    def start(self):
+        if not self.started and not self.stop.is_set():
+            self.started=True;self.thread.start()
 
     def _post(self,result):
         if self.stop.is_set():return
